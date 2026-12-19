@@ -1,0 +1,41 @@
+# secrets — never commit
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+.secrets/
+credentials*
+*credentials*.json
+
+# node / javascript
+node_modules/
+dist/
+coverage/
+*.log
+npm-debug.log*
+
+# rust
+target/
+**/*.rs.bk
+
+# foundry
+out/
+cache/
+forge-cache/
+
+# build artifacts
+build/
+bin/
+*.a
+*.so
+*.dylib
+
+# editors / os
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
