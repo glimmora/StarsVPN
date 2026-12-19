@@ -43,7 +43,7 @@ serde = "1"
 serde_derive = "1"
 # toml: parsing of node configuration files (config.example.toml format).
 # The from_str/to_str API used here is stable across the 0.8 line.
-toml = "0.8"
+toml = "1.2"
 
 [profile.release]
 # Sane defaults for a long-running node binary: full optimization, thin LTO

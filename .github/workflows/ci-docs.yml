@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Lints all Markdown files. markdownlint-cli2 auto-discovers the reviewed
       # rule set from .markdownlint-cli2.jsonc at the repository root (which
@@ -76,7 +76,7 @@ jobs:
     steps:
       # Full history is needed to diff the event's base revision reliably.
       - name: Check out the repository (full history)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 

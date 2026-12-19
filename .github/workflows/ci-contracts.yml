@@ -44,7 +44,7 @@ jobs:
         working-directory: contracts
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Installs the current stable Foundry release (forge, cast, anvil).
       - name: Install Foundry toolchain
