@@ -29,6 +29,7 @@ contract ProviderStakingTest is Test {
         staking = new ProviderStaking(owner);
         registry = new ProviderRegistry(owner);
         // Wire the registry->staking floor coupling the way the launch script does.
+        vm.prank(owner);
         registry.setStaking(address(staking));
     }
 
@@ -70,6 +71,7 @@ contract ProviderStakingTest is Test {
 
     function test_insufficient_or_wrong_stake_reverts() public {
         address provider = makeAddr("underfunded");
+        deal(provider, 101 ether);
 
         // Unknown tier index.
         vm.expectRevert(abi.encodeWithSelector(ProviderStaking.Staking__InvalidTier.selector, 4));
@@ -186,7 +188,7 @@ contract ProviderStakingTest is Test {
 
     function test_lock_reverts_while_unbond_pending() public {
         address provider = _stakedProvider(12, StarsConfig.ROLE_ENTRY, StarsConfig.TIER_STARTER);
-        deal(provider, 1 ether);
+        deal(provider, StarsConfig.TIER_VERIFIED_STAKE + 1 ether);
 
         vm.prank(provider);
         staking.initiateUnbonding();

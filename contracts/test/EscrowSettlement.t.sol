@@ -90,6 +90,7 @@ contract EscrowSettlementTest is Test {
 
         escrow.setSettlement(address(settlement));
         escrow.setRewardsDistributor(address(rewards));
+        vouchers.setSettlement(address(settlement));
         settlement.setRewards(address(rewards));
         settlement.setAdapter(address(adapter));
         rewards.setSettlement(address(settlement));
@@ -270,12 +271,24 @@ contract EscrowSettlementTest is Test {
 
         // Booking: claim released, nothing paid out yet (credit-only execution).
         assertEq(escrow.remainingOf(escrowId), 0.6 ether);
-        Settlement.BatchRecord memory b = settlement.batches(batchId);
-        assertEq(b.totalWei, claimWei);
-        assertEq(b.payoutWei, 0.247 ether);
-        assertEq(b.providerWei, 0.187 ether);
-        assertEq(b.treasuryWei, 0.028 ether);
-        assertTrue(!b.finalized);
+        (
+            ,
+            ,
+            uint256 bTotalWei,
+            uint256 bPayoutWei,
+            uint256 bProviderWei,
+            uint256 bTreasuryWei,
+            ,
+            ,
+            ,
+            ,
+            bool bFinalized
+        ) = settlement.batches(batchId);
+        assertEq(bTotalWei, claimWei);
+        assertEq(bPayoutWei, 0.247 ether);
+        assertEq(bProviderWei, 0.187 ether);
+        assertEq(bTreasuryWei, 0.028 ether);
+        assertTrue(!bFinalized);
 
         // Idempotency: re-submitting the same batch content reverts.
         vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__BatchAlreadyExecuted.selector, batchId));
@@ -291,10 +304,11 @@ contract EscrowSettlementTest is Test {
         settlement.submitBatch(pExit, sessionIds, replay, bytes32(0));
 
         // Finalization waits out the dispute window.
-        vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__DisputeWindowOpen.selector, batchId, b.settledAt + settlement.DISPUTE_WINDOW()));
+        (,,,,,,,,, uint256 bSettledAtOpen,) = settlement.batches(batchId);
+        vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__DisputeWindowOpen.selector, batchId, bSettledAtOpen + settlement.DISPUTE_WINDOW()));
         settlement.finalizeBatch(batchId);
 
-        vm.warp(b.settledAt + settlement.DISPUTE_WINDOW() + 1);
+        vm.warp(bSettledAtOpen + settlement.DISPUTE_WINDOW() + 1);
         vm.expectEmit(true, true, true, true, address(escrow));
         emit EscrowPaidOut(escrowId, address(rewards), 0.247 ether);
         vm.expectEmit(true, true, true, true, address(escrow));
@@ -359,8 +373,8 @@ contract EscrowSettlementTest is Test {
 
         vm.prank(pExit);
         settlement.submitBatch(pExit, sessionIds, claims, bytes32(0));
-        Settlement.BatchRecord memory b = settlement.batches(batchId);
-        vm.warp(b.settledAt + settlement.DISPUTE_WINDOW() + 1);
+        (,,,,,,,,, uint256 bSettledAt,) = settlement.batches(batchId);
+        vm.warp(bSettledAt + settlement.DISPUTE_WINDOW() + 1);
         settlement.finalizeBatch(batchId);
 
         // Client recovers the unclaimed remainder after LOCK_TIMEOUT.

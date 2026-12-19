@@ -270,12 +270,14 @@ metrics_bind = "127.0.0.1:9710"
     fn loads_valid_configuration_with_privacy_defaults() {
         // No [log_policy] section at all: every logging switch must load as
         // its safe default (privacy-preserving defaults).
-        let config =
-            Config::load_from_str(&config_toml("exit", "/var/lib/starsvpn/keys", ""))
-                .expect("valid configuration");
+        let config = Config::load_from_str(&config_toml("exit", "/var/lib/starsvpn/keys", ""))
+            .expect("valid configuration");
         assert_eq!(config.role().expect("role parses"), Role::Exit);
         assert_eq!(config.listen_addrs, vec!["127.0.0.1:9701".to_string()]);
-        assert_eq!(config.keys_dir, std::path::PathBuf::from("/var/lib/starsvpn/keys"));
+        assert_eq!(
+            config.keys_dir,
+            std::path::PathBuf::from("/var/lib/starsvpn/keys")
+        );
         assert_eq!(config.log_policy.level, "info");
         assert!(!config.log_policy.traffic_logging);
         assert!(!config.log_policy.client_endpoint_logging);
@@ -409,9 +411,8 @@ metrics_bind = "127.0.0.1:9710"
 
     #[test]
     fn summary_reports_effective_role_and_endpoints() {
-        let config =
-            Config::load_from_str(&config_toml("entry", "/var/lib/starsvpn/keys", ""))
-                .expect("valid configuration");
+        let config = Config::load_from_str(&config_toml("entry", "/var/lib/starsvpn/keys", ""))
+            .expect("valid configuration");
         let rendered = config.summary();
         assert!(rendered.contains("entry"), "summary: {rendered}");
         assert!(rendered.contains("127.0.0.1:9710"), "summary: {rendered}");
@@ -419,6 +420,9 @@ metrics_bind = "127.0.0.1:9710"
             rendered.contains("http://localhost:9650/ext/bc/starsvpn/rpc"),
             "summary: {rendered}"
         );
-        assert!(!rendered.contains("true"), "summary leaks flags: {rendered}");
+        assert!(
+            !rendered.contains("true"),
+            "summary leaks flags: {rendered}"
+        );
     }
 }

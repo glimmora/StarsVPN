@@ -23,8 +23,8 @@ enum StatementType {
     ACCOUNTING_BATCH
 }
 
-/// @notice Statement-type identifiers (bytes32) used by the verify API. Consumers
-///         encode the enum into these identifiers when calling verifiers.
+/// @dev Statement-type identifiers (bytes32) used by the verify API. Consumers
+///      encode the enum into these identifiers when calling verifiers.
 bytes32 constant STATEMENT_TYPE_MEMBERSHIP = keccak256("MEMBERSHIP");
 bytes32 constant STATEMENT_TYPE_RANGE = keccak256("RANGE");
 bytes32 constant STATEMENT_TYPE_ACCOUNTING_BATCH = keccak256("ACCOUNTING_BATCH");

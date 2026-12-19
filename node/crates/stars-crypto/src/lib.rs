@@ -28,12 +28,6 @@
 //! no encoding). They are treated as opaque `u16` values by the negotiation
 //! logic in `stars-proto`.
 
-pub mod aead;
-pub mod kdf;
-pub mod kem;
-pub mod replay;
-pub mod sig;
-
 use serde::{Deserialize, Serialize};
 
 /// Metadata header record for a key file stored under the node's `keys_dir`.
@@ -59,13 +53,13 @@ pub struct KeyMetadata {
     pub description: String,
 }
 
-/// Per-hop replay protection.
-///
-/// The v1 design uses per-hop sliding windows plus strictly increasing
-/// per-circuit packet indices (SPEC-CANON.md §5;
-/// docs/routing/packet-format.md §4.1). This module contains the real,
-/// pure-std implementation of that window: the only piece of `stars-crypto`
-/// that is functional today (everything else is a seam for M3).
+// Per-hop replay protection.
+//
+// The v1 design uses per-hop sliding windows plus strictly increasing
+// per-circuit packet indices (SPEC-CANON.md §5;
+// docs/routing/packet-format.md §4.1). This module contains the real,
+// pure-std implementation of that window: the only piece of `stars-crypto`
+// that is functional today (everything else is a seam for M3).
 pub mod replay {
     //! Sliding-window replay filter over strictly increasing sequence numbers.
     //!
@@ -260,7 +254,8 @@ pub mod replay {
             assert!(window.check_and_accept(1_000_000));
             assert!(!window.check_and_accept(1_000_000));
             assert!(!window.check_and_accept(999_871)); // just below new window
-            assert!(window.check_and_accept(999_872)); // lower edge of window
+            assert!(!window.check_and_accept(999_872)); // offset 128: still outside
+            assert!(window.check_and_accept(999_873)); // lower edge of window (offset 127)
         }
 
         #[test]
@@ -275,13 +270,13 @@ pub mod replay {
     }
 }
 
-/// AEAD seam for the v1 packet layers.
-///
-/// PROPOSED — the ChaCha20-Poly1305 integration (primary v1 AEAD) and the
-/// hardware-AES branch (AES-256-GCM) land in M3 from a maintained, audited
-/// crate. This module defines the seam: suite identifiers, parameter sizes,
-/// and the trait the M3 wrapper will implement. It must never contain a
-/// hand-rolled cipher (SPEC-CANON.md §5).
+// AEAD seam for the v1 packet layers.
+//
+// PROPOSED — the ChaCha20-Poly1305 integration (primary v1 AEAD) and the
+// hardware-AES branch (AES-256-GCM) land in M3 from a maintained, audited
+// crate. This module defines the seam: suite identifiers, parameter sizes,
+// and the trait the M3 wrapper will implement. It must never contain a
+// hand-rolled cipher (SPEC-CANON.md §5).
 pub mod aead {
     //! AEAD seam — per-hop packet layers, strict nonce management.
     //!
@@ -312,8 +307,8 @@ pub mod aead {
     pub const TAG_BYTES: usize = 16;
 
     /// Failures an AEAD implementation reports. An authentication failure
-    //! surfaces on the wire as `AEAD_AUTH_FAILED` (candidate 0x0206,
-    //! docs/clients/client-protocol.md §4.7).
+    /// surfaces on the wire as `AEAD_AUTH_FAILED` (candidate 0x0206,
+    /// docs/clients/client-protocol.md §4.7).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum AeadError {
         /// The key is not exactly [`KEY_BYTES`] long.
@@ -370,15 +365,15 @@ pub mod aead {
     }
 }
 
-/// KDF seam for session binding and rekey derivation.
-///
-/// PROPOSED — the HKDF-SHA-256 integration lands in M3 from a maintained,
-/// audited crate. v1 derives per-hop keys by feeding both shared secrets
-/// (X25519 and ML-KEM-768) plus the full handshake transcript into
-/// HKDF-SHA-256 — never a naive concatenation of secrets, never a
-/// transcript-free combination (docs/cryptography/hybrid-key-exchange.md §4.2).
-/// Rekey epochs chain from the same transcript with distinct `info` strings
-/// (docs/architecture/data-plane.md §4.3).
+// KDF seam for session binding and rekey derivation.
+//
+// PROPOSED — the HKDF-SHA-256 integration lands in M3 from a maintained,
+// audited crate. v1 derives per-hop keys by feeding both shared secrets
+// (X25519 and ML-KEM-768) plus the full handshake transcript into
+// HKDF-SHA-256 — never a naive concatenation of secrets, never a
+// transcript-free combination (docs/cryptography/hybrid-key-exchange.md §4.2).
+// Rekey epochs chain from the same transcript with distinct `info` strings
+// (docs/architecture/data-plane.md §4.3).
 pub mod kdf {
     //! KDF seam — HKDF-SHA-256 over the full handshake transcript.
     //!
@@ -455,14 +450,14 @@ pub mod kdf {
     }
 }
 
-/// KEM seam for per-hop circuit key establishment.
-///
-/// PROPOSED — the hybrid X25519 + ML-KEM-768 handshake lands in M3
-/// (Phases 8–11, docs/ROADMAP.md) using maintained, audited crates. Per
-/// SPEC-CANON.md §5 and ADR-0011/ADR-0012, hop keys are established once
-/// per circuit at setup (not per packet — Sphinx's per-packet DH trick is
-/// economically incompatible with KEMs); the data plane then uses symmetric
-/// onion layers only.
+// KEM seam for per-hop circuit key establishment.
+//
+// PROPOSED — the hybrid X25519 + ML-KEM-768 handshake lands in M3
+// (Phases 8–11, docs/ROADMAP.md) using maintained, audited crates. Per
+// SPEC-CANON.md §5 and ADR-0011/ADR-0012, hop keys are established once
+// per circuit at setup (not per packet — Sphinx's per-packet DH trick is
+// economically incompatible with KEMs); the data plane then uses symmetric
+// onion layers only.
 pub mod kem {
     //! KEM seam — hybrid X25519 + ML-KEM-768 per hop, at circuit setup only.
     //!
@@ -592,14 +587,14 @@ pub mod kem {
     }
 }
 
-/// Signature seam for node identity and control-plane authentication.
-///
-/// PROPOSED — the ML-DSA-65 integration lands in M3 from a maintained,
-/// audited crate. ML-DSA-65 (FIPS 204) is the v1 identity algorithm for the
-/// whole VPN control plane (SPEC-CANON.md §5; distinct from Quill, which
-/// covers on-chain smart-account authorization). SLH-DSA (FIPS 205) may
-/// later anchor long-lived keys where hash-based defense-in-depth is
-/// justified — it gets its own registry row when that proposal is accepted.
+// Signature seam for node identity and control-plane authentication.
+//
+// PROPOSED — the ML-DSA-65 integration lands in M3 from a maintained,
+// audited crate. ML-DSA-65 (FIPS 204) is the v1 identity algorithm for the
+// whole VPN control plane (SPEC-CANON.md §5; distinct from Quill, which
+// covers on-chain smart-account authorization). SLH-DSA (FIPS 205) may
+// later anchor long-lived keys where hash-based defense-in-depth is
+// justified — it gets its own registry row when that proposal is accepted.
 pub mod sig {
     //! Signature seam — ML-DSA-65 node identity everywhere in the control
     //! plane.
@@ -656,7 +651,7 @@ pub mod sig {
 
     /// Failures a signature implementation reports. Verification failures
     /// surface as `SIGNATURE_INVALID` (candidate code 1017,
-    //! docs/api/errors.md §4.2).
+    /// docs/api/errors.md §4.2).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum SigError {
         /// The key has the wrong length for the suite.

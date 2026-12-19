@@ -261,8 +261,7 @@ mod tests {
 
     #[test]
     fn wire_header_roundtrips_through_workspace_crate() {
-        let header =
-            stars_wire::PacketHeader::new(7, 1, 42, 100, 0).expect("valid header");
+        let header = stars_wire::PacketHeader::new(7, 1, 42, 100, 0).expect("valid header");
         let bytes = header.encode().expect("encode");
         assert_eq!(bytes.len(), stars_wire::HEADER_SIZE);
         let decoded = stars_wire::PacketHeader::decode(&bytes).expect("decode");

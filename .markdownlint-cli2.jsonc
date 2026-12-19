@@ -1,0 +1,27 @@
+// markdownlint-cli2 configuration for the StarsVPN documentation corpus.
+// Mirrors .markdownlint.json (the markdownlint v0 config kept for local use):
+// default rules ON, with a minimal relaxation set required by the corpus.
+// See .github/workflows/ci-docs.yml — CI runs markdownlint-cli2, which
+// auto-discovers this file.
+{
+  // Vendored third-party code (forge-std) is never linted or modified here.
+  "ignores": [
+    "contracts/lib/**",
+    "node_modules/**"
+  ],
+  "config": {
+    "default": true,
+    "MD004": false,
+    "MD012": false,
+    "MD013": false,
+    "MD025": false,
+    "MD032": false,
+    "MD033": false,
+    "MD034": false,
+    "MD036": false,
+    "MD040": false,
+    "MD041": true,
+    "MD047": false,
+    "MD060": false
+  }
+}

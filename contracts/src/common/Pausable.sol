@@ -28,6 +28,12 @@ contract Pausable is Ownable2Step {
     error Pausable__ExpectedPause();
 
     /**
+     * @notice Forwards the initial owner to Ownable2Step so inheriting contracts
+     *         can pass the launch multisig through `Pausable(initialOwner)`.
+     */
+    constructor(address initialOwner) Ownable2Step(initialOwner) {}
+
+    /**
      * @notice Pauses the contract (owner only). Idempotent attempts revert.
      * @dev Emits Paused(msg.sender). Refunds, claims, and settlement marks stay
      *      available by design even while paused.

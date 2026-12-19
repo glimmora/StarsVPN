@@ -145,7 +145,12 @@ mod tests {
     fn rejects_unknown_roles_with_verbatim_input() {
         for bad in ["", "gateway", "relayer", "entry-exit", "validator"] {
             let error = Role::from_str(bad).expect_err("must be rejected");
-            assert_eq!(error, ParseRoleError { input: bad.to_string() });
+            assert_eq!(
+                error,
+                ParseRoleError {
+                    input: bad.to_string()
+                }
+            );
             // Operator-facing message names the input and the valid set.
             let rendered = error.to_string();
             assert!(rendered.contains(bad), "message: {rendered}");

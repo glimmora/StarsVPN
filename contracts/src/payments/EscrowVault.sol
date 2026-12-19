@@ -142,7 +142,7 @@ contract EscrowVault is Pausable, ReentrancyGuard {
      * @notice Deploys the vault with `initialOwner` as administrator (launch
      *         multisig, or the deployer during launch wiring).
      */
-    constructor(address initialOwner) Ownable2Step(initialOwner) {}
+    constructor(address initialOwner) Pausable(initialOwner) {}
 
     /// @notice Requires the caller to be the wired Settlement contract.
     modifier onlySettlement() {

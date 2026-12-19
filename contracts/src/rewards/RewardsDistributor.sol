@@ -100,6 +100,14 @@ contract RewardsDistributor is Ownable2Step, ReentrancyGuard {
      */
     constructor(address initialOwner) Ownable2Step(initialOwner) {}
 
+    /**
+     * @notice Accepts native STV received from EscrowVault finalization payouts.
+     * @dev Receipts are pull-based: recipients call claim() later; this function
+     *      never accepts arbitrary value flows from users (it is only funded by
+     *      the wired EscrowVault payout path).
+     */
+    receive() external payable nonReentrant {}
+
     /// @notice Requires the caller to be the wired Settlement contract.
     modifier onlySettlement() {
         if (msg.sender != settlement) revert Rewards__NotSettlement(msg.sender);

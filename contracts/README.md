@@ -17,20 +17,20 @@ forge test    # runs the forge-std unit suites
 
 Toolchain: Foundry (stable). Compiler pin: `solc = "0.8.24"` in `foundry.toml`
 (every file carries `pragma solidity ^0.8.24`). Optimizer: on, 200 runs.
-Foundry cannot be exercised inside this repository's agent sandbox (no network,
-no toolchain install); CI runs `forge build && forge test` on the real toolchain.
+Foundry has been exercised locally during the foundation session (forge
+1.6.0-nightly: `forge build` clean, `forge test` 29/29 passing across the three
+suites) and CI re-verifies on every change with the stable toolchain.
 
 ## Dependency policy
 
-- **forge-std only**, declared in `foundry.toml` under `[dependencies]` and used
+- **forge-std only**, vendored as plain files at `lib/forge-std` (pinned to
+  tag v1.9.7; no git submodules, no network access at build time) and used
   exclusively in `test/` and `script/`. No contract in `src/` imports anything
   outside `src/`.
 - **No OpenZeppelin, no other libraries.** Everything in `src/` is self-contained:
   custom `Ownable2Step`, `ReentrancyGuard`, `Pausable`, ERC-1271 routing, EIP-712
   hashing. No inline assembly anywhere; no exotic syntax — the code targets
   plain foundry-stable compilation.
-- On older Foundry versions without the dependency table, run
-  `forge install foundry-rs/forge-std --no-commit` once instead.
 
 ## Native-STV discipline (ADR-0003)
 

@@ -73,6 +73,7 @@ contract Settlement is Pausable, ReentrancyGuard {
         uint8 roleBit; // 1 = ENTRY, 2 = MIDDLE, 4 = EXIT
         uint256 claimWei; // full released claim (escrow cap + refund blocking)
         uint256 payoutWei; // booked split (role slice + pools) paid out at finalization
+        uint256 providerWei; // the provider's own role slice, claimable by the provider
         uint256 unclaimedWei; // the claim's unrouted slice, returned to the refundable remainder
     }
 
@@ -207,7 +208,7 @@ contract Settlement is Pausable, ReentrancyGuard {
         address registry_,
         address escrow_,
         address vouchers_
-    ) Ownable2Step(initialOwner) {
+    ) Pausable(initialOwner) {
         if (registry_ == address(0) || escrow_ == address(0) || vouchers_ == address(0)) {
             revert Settlement__WiringZeroAddress();
         }
@@ -400,6 +401,7 @@ contract Settlement is Pausable, ReentrancyGuard {
                     roleBit: roleBit,
                     claimWei: claim.cumulativeAmountWei,
                     payoutWei: bookedWei,
+                    providerWei: roleWei,
                     unclaimedWei: unclaimedWei
                 })
             );
@@ -448,7 +450,7 @@ contract Settlement is Pausable, ReentrancyGuard {
         if (b.finalized) revert Settlement__BatchAlreadyFinalized(batchId);
         uint256 closesAt = b.settledAt + DISPUTE_WINDOW;
         if (block.timestamp < closesAt) revert Settlement__DisputeWindowOpen(batchId, closesAt);
-        address distributor = rewardsDistributor;
+        address payable distributor = payable(rewardsDistributor);
         if (distributor == address(0)) revert Settlement__RewardsNotWired();
 
         SessionClaim[] storage claims = batchClaims[batchId];
@@ -504,7 +506,7 @@ contract Settlement is Pausable, ReentrancyGuard {
     ///      The distributor address is launch-wired once; the call is atomic
     ///      with the payout loop above (any revert unwinds the transfers).
     function _creditDistributor(
-        address distributor,
+        address payable distributor,
         bytes32 batchId,
         BatchRecord storage b,
         bytes32[] memory sessionIds,

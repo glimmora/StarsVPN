@@ -73,6 +73,7 @@ contract Deploy is Script {
         registry.setStaking(address(staking)); // role-floor coupling
         escrow.setSettlement(address(settlement)); // trusted escrow callers
         escrow.setRewardsDistributor(address(rewards)); // finalization payout target
+        vouchers.setSettlement(address(settlement)); // voucher recording caller
         settlement.setRewards(address(rewards)); // crediting target
         settlement.setAdapter(address(adapter)); // governed signature-gate seam
         rewards.setSettlement(address(settlement)); // authorized creditor

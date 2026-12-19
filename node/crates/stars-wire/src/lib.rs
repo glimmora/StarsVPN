@@ -260,12 +260,10 @@ mod tests {
         // Zero and maximal field values must survive the codec unchanged.
         let header = PacketHeader::new(u32::MAX, u8::MAX, u32::MAX, MAX_PAYLOAD, u16::MAX)
             .expect("valid header");
-        let decoded = PacketHeader::decode(&header.encode().expect("encode"))
-            .expect("decode");
+        let decoded = PacketHeader::decode(&header.encode().expect("encode")).expect("decode");
         assert_eq!(decoded, header);
         let zero = PacketHeader::new(0, 0, 1, 0, 0).expect("valid header");
-        let decoded_zero =
-            PacketHeader::decode(&zero.encode().expect("encode")).expect("decode");
+        let decoded_zero = PacketHeader::decode(&zero.encode().expect("encode")).expect("decode");
         assert_eq!(decoded_zero, zero);
     }
 

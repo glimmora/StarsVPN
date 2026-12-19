@@ -2,13 +2,13 @@
 pragma solidity ^0.8.24;
 
 /**
- * @title IERC1271 — contract-account signature validation.
- * @notice Mirrors EIP-1271 (https://eips.ethereum.org/EIPS/eip-1271): a contract
- *         account answers isValidSignature(hash, signature) with the magic value
- *         0x1626ba7e to signal "this account authorizes this hash". EIP-1271
- *         defines no replay protection and no hashing discipline — consumers
- *         must enforce both themselves (EIP-712 domain with chain ID and
- *         operation-class separation, per docs/contracts/quill-integration.md §4.3).
+ * @dev IERC1271 — contract-account signature validation.
+ * @dev Mirrors EIP-1271 (https://eips.ethereum.org/EIPS/eip-1271): a contract
+ *      account answers isValidSignature(hash, signature) with the magic value
+ *      0x1626ba7e to signal "this account authorizes this hash". EIP-1271
+ *      defines no replay protection and no hashing discipline — consumers
+ *      must enforce both themselves (EIP-712 domain with chain ID and
+ *      operation-class separation, per docs/contracts/quill-integration.md §4.3).
  * @dev The magic value is declared as a file-level constant: Solidity interfaces
  *      do not carry state variables. Consumers compare the returned bytes4 to
  *      this exact value (no partial matches).

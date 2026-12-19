@@ -6,8 +6,8 @@
 # Markdown file, .markdownlint.json, or this workflow file itself.
 #
 # Gates:
-#   1. markdownlint over all Markdown files using .markdownlint.json at the
-#      repository root.
+#   1. markdownlint over all Markdown files using .markdownlint-cli2.jsonc at
+#      the repository root (vendored third-party code is ignored).
 #   2. Offline verification that RELATIVE Markdown links in changed files
 #      resolve to paths that exist in this repository.
 #
@@ -31,12 +31,14 @@ on:
       - "docs/**"
       - "**/*.md"
       - ".markdownlint.json"
+      - ".markdownlint-cli2.jsonc"
       - ".github/workflows/ci-docs.yml"
   pull_request:
     paths:
       - "docs/**"
       - "**/*.md"
       - ".markdownlint.json"
+      - ".markdownlint-cli2.jsonc"
       - ".github/workflows/ci-docs.yml"
 
 # Least-privilege token for a public repository: read-only access to code.
@@ -60,12 +62,11 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
-      # Lints all Markdown files. The config at the repository root is passed
-      # explicitly so the rule set is always the reviewed one.
+      # Lints all Markdown files. markdownlint-cli2 auto-discovers the reviewed
+      # rule set from .markdownlint-cli2.jsonc at the repository root (which
+      # ignores the vendored third-party code under contracts/lib/).
       - name: Lint Markdown files
-        uses: DavidAnson/markdownlint-action@v0
-        with:
-          config_file: ".markdownlint.json"
+        uses: DavidAnson/markdownlint-cli2-action@v25
 
   relative-links:
     # Integrity gate for repository-internal links only (offline, no network).

@@ -62,6 +62,7 @@ failure — classical or PQ — would force a protocol fork.
 
 - **Versioned suite registry** — one table (documented in the crypto docs and enforced by tests)
   mapping every cryptographic context to allowed suites:
+
   | Context | v1 suite | Policy floor |
   |---|---|---|
   | VPN transport: hop KEM | Hybrid X25519 + ML-KEM-768, HKDF-SHA-256 over transcript | PQ required |
@@ -72,6 +73,7 @@ failure — classical or PQ — would force a protocol fork.
   | Service receipts | ML-DSA-65 (node identity) | PQ required |
   | Release/config signing | ML-DSA-65; SLH-DSA where justified | PQ required |
   | Cross-chain messaging (Warp) | upstream-defined | external dependency, tracked |
+
 - **Explicit identifiers on the wire:** every handshake, signature, and credential carries a
   suite/version identifier; unknown suites fail closed (reject, never guess).
 - **Policy engine:** per-context minimum security level and PQ-required flags; clients

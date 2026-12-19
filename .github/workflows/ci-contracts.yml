@@ -7,9 +7,8 @@
 # Notes:
 # - No secrets are required. The default GITHUB_TOKEN is sufficient and this
 #   workflow grants it only contents: read; the token is never echoed to logs.
-# - forge-std is declared in the [dependencies] section of contracts/foundry.toml.
-#   Current Foundry releases auto-install missing dependencies during `forge build`,
-#   so no separate `forge install` step is needed.
+# - forge-std is VENDORED at contracts/lib/forge-std (plain files, no git
+#   submodules), so the build needs no network access and stays deterministic.
 # - Nothing here deploys to any network and CI never holds deployment keys.
 
 name: "CI · contracts"
@@ -53,8 +52,8 @@ jobs:
         with:
           version: stable
 
-      # Compilation gate. forge-std auto-installs from foundry.toml [dependencies]
-      # on first build, so this step is self-contained.
+      # Compilation gate. forge-std is vendored under contracts/lib/forge-std,
+      # so this step needs no network access.
       - name: Compile contracts
         run: forge build
 

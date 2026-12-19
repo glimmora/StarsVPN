@@ -37,7 +37,7 @@
 // Cargo.toml); the Deserialize/Deserializer *traits* come from serde. The
 // two imports share visible names across different namespaces (macro vs
 // type), which is the standard split-crate setup.
-use serde::{Deserialize, Deserializer};
+use serde::Deserializer;
 use serde_derive::{Deserialize, Serialize};
 
 /// v1 control-plane (handshake) protocol version. Distinct in meaning from
@@ -287,13 +287,11 @@ pub fn kem_payload_count_within_bound(count: usize) -> bool {
 /// Serde hook enforcing the [`MAX_KEM_PAYLOADS`] bound at decode time:
 /// an oversized `kem_payloads` list fails deserialization itself, not a
 /// later validation step (fail closed at the parse boundary).
-fn deserialize_bounded_kem_payloads<'de, D>(
-    deserializer: D,
-) -> Result<Vec<Vec<u8>>, D::Error>
+fn deserialize_bounded_kem_payloads<'de, D>(deserializer: D) -> Result<Vec<Vec<u8>>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let payloads: Vec<Vec<u8>> = Deserialize::deserialize(deserializer)?;
+    let payloads: Vec<Vec<u8>> = serde::Deserialize::deserialize(deserializer)?;
     if !kem_payload_count_within_bound(payloads.len()) {
         return Err(<D::Error as serde::de::Error>::custom(format!(
             "kem_payloads has {} entries; the v1 maximum is {MAX_KEM_PAYLOADS}",
@@ -382,15 +380,27 @@ mod tests {
     fn registry_codes_match_errors_md() {
         // Candidate numbers from docs/api/errors.md §4.2 (1000–1999 range).
         let expected: [(Error, u16, &str); 15] = [
-            (Error::HandshakeVersionUnsupported, 1001, "HANDSHAKE_VERSION_UNSUPPORTED"),
+            (
+                Error::HandshakeVersionUnsupported,
+                1001,
+                "HANDSHAKE_VERSION_UNSUPPORTED",
+            ),
             (Error::SuiteUnsupported, 1002, "SUITE_UNSUPPORTED"),
             (Error::PolicyFloorRefused, 1003, "POLICY_FLOOR_REFUSED"),
-            (Error::ArtifactVersionUnsupported, 1004, "ARTIFACT_VERSION_UNSUPPORTED"),
+            (
+                Error::ArtifactVersionUnsupported,
+                1004,
+                "ARTIFACT_VERSION_UNSUPPORTED",
+            ),
             (Error::DowngradeRefused, 1005, "DOWNGRADE_REFUSED"),
             (Error::ReplayDetected, 1010, "REPLAY_DETECTED"),
             (Error::CapacityExceeded, 1011, "CAPACITY_EXCEEDED"),
             (Error::ProviderSuspended, 1012, "PROVIDER_SUSPENDED"),
-            (Error::StakeFloorUnsatisfied, 1013, "STAKE_FLOOR_UNSATISFIED"),
+            (
+                Error::StakeFloorUnsatisfied,
+                1013,
+                "STAKE_FLOOR_UNSATISFIED",
+            ),
             (Error::QuoteExpired, 1014, "QUOTE_EXPIRED"),
             (Error::SnapshotStale, 1015, "SNAPSHOT_STALE"),
             (Error::AnchorMismatch, 1016, "ANCHOR_MISMATCH"),
