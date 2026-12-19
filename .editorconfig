@@ -1,0 +1,20 @@
+# StarsVPN — root editor configuration.
+# See docs/CONTRIBUTING.md for the workflow this supports.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Rust and Solidity use 4-space indentation
+[*.{rs,sol}]
+indent_size = 4
+
+# Explicit restatement of the 2-space default for structured text formats
+[*.{md,json,yml,yaml,toml}]
+indent_size = 2

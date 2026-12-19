@@ -1,0 +1,58 @@
+# StarsVPN node configuration example — stars-node (skeleton, PROPOSED).
+#
+# Copy this file to a private location (for example /etc/starsvpn/config.toml)
+# and edit it for your deployment. See docs/nodes/overview.md and
+# docs/nodes/operations.md for the role model and operator guidance.
+#
+# SECURITY: node keys are NEVER stored in this repository (SPEC-CANON.md §10).
+# Point `keys_dir` at a permission-restricted directory outside the repo and
+# outside any public RPC or application database (docs/nodes/node-identity.md).
+# CI secret scanning is enforced; a key that lands in a commit is burned.
+#
+# All values below are example values; ports and sizes are candidate
+# parameters until frozen by the interoperability tests (docs/ROADMAP.md M4).
+
+# Node role: "entry", "middle", or "exit" (case-insensitive at validation).
+# One process per role even on combined hosts — combined operators must
+# keep processes, keys, and listeners isolated (docs/nodes/overview.md §4.1).
+role = "entry"
+
+# Listener addresses (host:port). Multiple listeners are allowed for combined
+# network planes. Ports below are candidate examples, not frozen assignments.
+listen_addrs = [
+    "0.0.0.0:9701", # data-plane UDP listener (candidate port)
+    "127.0.0.1:9702", # control-plane listener for localhost management (candidate port)
+]
+
+# Directory where the node stores its identity and session keys at runtime.
+# The node only ever writes here; the repository never contains key material.
+# M3 milestone: ML-DSA-65 identity keys and per-circuit KEM records are managed
+# under this directory (docs/nodes/node-identity.md, docs/cryptography/key-management.md).
+keys_dir = "/var/lib/starsvpn/keys"
+
+# JSON-RPC endpoint of the StarsVPN L1 (Subnet-EVM). The example below is the
+# standard AvalancheGo local-node path for a StarsVPN L1: port 9650 is the
+# default AvalancheGo HTTP port and /ext/bc/<chain-name>/rpc is the L1 RPC
+# path convention (docs/blockchain/rpc.md). Forwarding never performs
+# per-packet RPC (SPEC-CANON.md §4); the node touches the L1 only for
+# eligibility/escrow checks at circuit setup and settlement reads.
+l1_rpc_url = "http://localhost:9650/ext/bc/starsvpn/rpc"
+
+# Directory service endpoint used for discovery (signed directory snapshots,
+# docs/nodes/discovery.md). The example domain is reserved for documentation
+# (RFC 2606); point it at the directory service you actually use.
+directory_endpoint = "https://directory.starsvpn.example/v1/snapshots"
+
+# Metrics listener (host:port). Bound to loopback by default so operational
+# metrics are not exposed publicly (docs/nodes/monitoring.md).
+metrics_bind = "127.0.0.1:9710"
+
+# Log policy. Privacy-preserving defaults are mandatory (docs/nodes/operations.md,
+# SPEC-CANON.md §4): no traffic logging, no client endpoints, no destinations,
+# no DNS activity in routine logs. The node refuses to start with any of the
+# logging flags below set to true — refusing is the designed behavior, not a bug.
+[log_policy]
+level = "info" # candidate set: trace | debug | info | warn | error
+traffic_logging = false # never enable: refuses to start
+client_endpoint_logging = false # never enable: refuses to start
+destination_logging = false # never enable: refuses to start

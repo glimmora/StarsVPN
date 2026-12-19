@@ -1,0 +1,20 @@
+[package]
+# stars-crypto — post-quantum suite wrappers for the StarsVPN node.
+#
+# Status: PROPOSED (seam definitions only). The actual PQ primitives
+# (ML-KEM-768, ML-DSA-65, ChaCha20-Poly1305, HKDF-SHA-256, X25519) integrate
+# in milestone M3 from maintained, audited crates (SPEC-CANON.md §5:
+# "All algorithms come from maintained, reviewed libraries. Never implement
+# PQC from scratch."). This crate therefore declares NO cryptography
+# dependencies yet — the traits below are the seams M3 fills.
+name = "stars-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# serde is used ONLY for key-metadata record types (key-file headers carrying
+# suite identifiers and creation metadata — see docs/cryptography/key-management.md).
+# The derive feature supplies Serialize/Deserialize without any extra crate.
+serde = { workspace = true, features = ["derive"] }

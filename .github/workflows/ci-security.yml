@@ -1,0 +1,49 @@
+# Secret scanning for every push and every pull request.
+#
+# Mandate per SPEC-CANON §10: "Secrets never in the repository; CI secret
+# scanning (gitleaks) enforced", and master spec Part XXI §47.
+#
+# How this job works:
+# - gitleaks scans the full git history of the branch (fetch-depth: 0).
+# - The rule set comes from .gitleaks.toml at the repository root, which
+#   extends the strict gitleaks default detectors and adds no blanket
+#   allowlists.
+# - The default GITHUB_TOKEN is sufficient for a public repository (no
+#   GITLEAKS_LICENSE is needed) and is never echoed to logs.
+# - gitleaks does NOT need write access to scan. Only the optional
+#   inline-comment feature (GITLEAKS_ENABLE_COMMENTS) would require
+#   pull-requests: write, and that feature is deliberately not enabled; this
+#   workflow grants nothing beyond contents: read.
+# - Failing means a possible secret was found: never commit the finding to
+#   fix it — rotate and revoke first, then rewrite history with maintainer
+#   help (see SECURITY.md).
+
+name: "CI · security scan"
+
+on:
+  push:
+  pull_request:
+
+# Least-privilege token: read-only. Scanning needs nothing else.
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    # Secret scanning gate. Security scans are never cancelled in favour of a
+    # newer run: every push must be scanned to completion.
+    name: gitleaks (secrets must never enter this repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Full history so the entire branch lineage is scanned, not just the tip.
+      - name: Check out the repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for leaked secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml

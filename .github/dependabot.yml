@@ -1,0 +1,29 @@
+# Dependabot configuration for StarsVPN.
+#
+# Two ecosystems are covered today:
+# - github-actions: pins under .github/workflows/ (directory "/").
+# - cargo: crates under the Rust workspace rooted at node/ (directory "/node").
+#
+# Weekly cadence keeps CI actions and Rust dependencies close to their
+# upstream releases without producing daily churn. Dependabot opens PRs with
+# the "chore(deps):" commit-message prefix; those PRs run the full CI suite
+# and CODEOWNERS review like any other change. No secrets are involved.
+
+version: 2
+updates:
+  # GitHub Actions used by the CI workflows under .github/workflows/.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps):"
+
+  # Rust crates for the node software (stars-crypto, stars-wire, stars-proto,
+  # stars-node workspace at node/).
+  - package-ecosystem: "cargo"
+    directory: "/node"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "chore(deps):"

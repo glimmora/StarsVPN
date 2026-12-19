@@ -1,0 +1,21 @@
+# CODEOWNERS for StarsVPN (github.com/glimmora/StarsVPN).
+#
+# Every file in the repository requires @glimmora review. The per-directory
+# entries below are kept explicit for the three source trees and the CI /
+# hygiene configuration so ownership survives future re-anchoring of the
+# catch-all line.
+
+# Catch-all: everything requires @glimmora.
+* @glimmora
+
+# Foundry project (Solidity on the StarsVPN Subnet-EVM).
+/contracts/ @glimmora
+
+# Rust workspace (VPN node software: crypto, wire format, control plane).
+/node/ @glimmora
+
+# Documentation corpus (master spec, ADRs, design docs, Mermaid diagrams).
+/docs/ @glimmora
+
+# CI workflows, Dependabot, templates, and this ownership file.
+/.github/ @glimmora

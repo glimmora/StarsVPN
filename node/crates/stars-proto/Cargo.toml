@@ -1,0 +1,22 @@
+[package]
+# stars-proto — versioned control-plane message types and negotiation.
+#
+# Status: PROPOSED (skeleton). The message types mirror the shared client
+# protocol (docs/clients/client-protocol.md §4.3) and the error registry
+# (docs/api/errors.md §4.2). The wire framing (envelope
+# [type:1][version:1][length:2], chunking, 16-byte alignment) is an M3 item;
+# this crate owns the typed messages and the negotiation semantics.
+name = "stars-proto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Serialization for the control-plane message types. The wire envelope
+# decision (JSON vs compact binary — docs/api/errors.md §7 records it as an
+# open wire-format question) happens in M3; the typed messages are
+# format-agnostic.
+serde = { workspace = true }
+# Derive macros for Serialize/Deserialize on the message types.
+serde_derive = { workspace = true }

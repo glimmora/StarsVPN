@@ -1,0 +1,20 @@
+[package]
+# stars-wire — v1 data-plane packet header codec.
+#
+# Status: PROPOSED (skeleton). The byte layout here implements the v1 fixed
+# header design of docs/routing/packet-format.md; every width remains a
+# candidate parameter until the interoperability freeze. The nested AEAD
+# layer structure itself (hop hints inside each AEAD body) is M3 work in
+# stars-crypto (the AEAD seam) plus this crate's framing.
+name = "stars-wire"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Intentionally NO dependencies: the header codec is pure std, byte-exact,
+# and dependency-free so it can be ported by the four platform clients
+# (docs/clients/client-protocol.md §4.1: one protocol, identical framing,
+# no per-platform forks). Serde is deliberately not used here — the wire
+# format is a fixed binary layout, not a self-describing one.
+[dependencies]

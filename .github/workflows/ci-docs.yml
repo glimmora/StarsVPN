@@ -1,0 +1,179 @@
+# Documentation CI for the docs/ corpus, root Markdown files and this CI's
+# own configuration.
+#
+# Scope per master spec Part XXI §47 (docs/SPEC.md): documentation validation.
+# This workflow runs when a push to main or a pull request changes docs/, any
+# Markdown file, .markdownlint.json, or this workflow file itself.
+#
+# Gates:
+#   1. markdownlint over all Markdown files using .markdownlint.json at the
+#      repository root.
+#   2. Offline verification that RELATIVE Markdown links in changed files
+#      resolve to paths that exist in this repository.
+#
+# Why external (http/https) link checks are OFF by default:
+# - They are non-deterministic: rate limits, bot walls and third-party
+#   downtime turn green commits red for reasons outside this repository.
+# - They make CI slow and couple it to sites we do not control.
+# - SPEC-CANON §14 requires real sources, which is enforced in review, not
+#   through network probes. Only repository-internal links are verified here —
+#   fully offline, deterministic, and free of rate-limit risk.
+#
+# Fenced code blocks — including the Mermaid diagrams used across docs/ — are
+# standard Markdown and need no special rules (see .markdownlint.json).
+
+name: "CI · docs"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "**/*.md"
+      - ".markdownlint.json"
+      - ".github/workflows/ci-docs.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "**/*.md"
+      - ".markdownlint.json"
+      - ".github/workflows/ci-docs.yml"
+
+# Least-privilege token for a public repository: read-only access to code.
+permissions:
+  contents: read
+
+# Cancel superseded runs of this workflow on the same ref to save runner time.
+concurrency:
+  group: ci-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  markdownlint:
+    # Style gate: every Markdown file in the repository must pass the shared
+    # rule set in .markdownlint.json (relaxed for a technical corpus; heading
+    # structure, blank-line discipline and link hygiene stay enforced).
+    name: markdownlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Lints all Markdown files. The config at the repository root is passed
+      # explicitly so the rule set is always the reviewed one.
+      - name: Lint Markdown files
+        uses: DavidAnson/markdownlint-action@v0
+        with:
+          config_file: ".markdownlint.json"
+
+  relative-links:
+    # Integrity gate for repository-internal links only (offline, no network).
+    name: relative link integrity (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Full history is needed to diff the event's base revision reliably.
+      - name: Check out the repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify relative links in changed Markdown files
+        run: |
+          set -euo pipefail
+          # Resolve the base and head revisions for this event. If no usable
+          # base exists (initial push of a branch), the link check is skipped
+          # for that run instead of failing — first-run resilience.
+          base=""
+          head_sha="${{ github.sha }}"
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            head_sha="${{ github.event.pull_request.head.sha }}"
+          else
+            base="${{ github.event.before }}"
+          fi
+          zero="0000000000000000000000000000000000000000"
+          list_file="$(mktemp)"
+          if [ -n "${base}" ] && [ "${base}" != "${zero}" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            git diff --name-only --diff-filter=ACMRT "${base}" "${head_sha}" -- '*.md' > "${list_file}"
+          else
+            : > "${list_file}"
+            echo "No usable base revision for this event; relative-link verification skipped for this run."
+          fi
+          python3 - "${list_file}" <<'PY'
+          import os
+          import re
+          import sys
+          from urllib.parse import unquote
+
+          # Offline verification that relative Markdown links resolve to paths
+          # inside this repository. No external URL is ever requested.
+          FENCE_RE = re.compile(r"^\s*(```|~~~)")
+          INLINE_CODE_RE = re.compile(r"(?:``[^`]*``|`[^`]*`)")
+          LINK_RE = re.compile(
+              r"(!?)\[(?:[^\][]*(?:\[[^\][]*\][^\][]*)*)\]"
+              r"\(\s*<?([^)\s<>]+)>?(?:\s+[\"'][^\"']*[\"'])?\s*\)"
+          )
+          REF_DEF_RE = re.compile(r"^\s{0,3}\[([^\]^\\]+)\]:\s+<?([^>\s]+)>?")
+          SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
+
+          def relative_target_ok(path, lineno, target, broken):
+              # Returns 1 when a relative target was verified (and records a
+              # failure if it does not exist), 0 when the target was skipped.
+              # Skips anchors, empty targets and absolute URLs (http, mailto, ...).
+              if not target or target.startswith("#") or SCHEME_RE.match(target):
+                  return 0
+              target = unquote(target.split("#", 1)[0].strip())
+              if not target:
+                  return 0
+              resolved = os.path.normpath(os.path.join(os.path.dirname(path), target))
+              if not os.path.exists(resolved):
+                  broken.append("%s:%d: broken relative link -> %s" % (path, lineno, target))
+              return 1
+
+          def main(list_file):
+              with open(list_file, encoding="utf-8") as fh:
+                  files = [line.strip() for line in fh if line.strip()]
+              if not files:
+                  print("No changed Markdown files to verify; relative-link check passed trivially.")
+                  return 0
+
+              broken = []
+              checked = 0
+              for path in files:
+                  if not os.path.isfile(path):
+                      # Deleted or renamed in this change; skip.
+                      continue
+                  with open(path, encoding="utf-8") as fh:
+                      lines = fh.read().split("\n")
+                  in_fence = False
+                  fence_marker = ""
+                  for lineno, line in enumerate(lines, start=1):
+                      if FENCE_RE.match(line):
+                          marker = line.strip()[:3]
+                          if not in_fence:
+                              in_fence, fence_marker = True, marker
+                          elif marker.startswith(fence_marker):
+                              in_fence = False
+                          continue
+                      if in_fence:
+                          continue
+                      # Strip inline code spans so example snippets are never
+                      # mistaken for links.
+                      line = INLINE_CODE_RE.sub("", line)
+                      for match in LINK_RE.finditer(line):
+                          checked += relative_target_ok(path, lineno, match.group(2), broken)
+                      for match in REF_DEF_RE.finditer(line):
+                          checked += relative_target_ok(path, lineno, match.group(2), broken)
+
+              if broken:
+                  print("FAIL: %d broken relative link(s) out of %d checked:" % (len(broken), checked))
+                  for entry in broken:
+                      print("  " + entry)
+                  return 1
+              print("OK: all %d relative link(s) in %d changed file(s) resolve." % (checked, len(files)))
+              return 0
+
+          sys.exit(main(sys.argv[1]))
+          PY

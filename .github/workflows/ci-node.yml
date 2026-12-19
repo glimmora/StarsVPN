@@ -1,0 +1,73 @@
+# Continuous integration for the Rust workspace under node/.
+#
+# Scope per master spec Part XXI §47 (docs/SPEC.md): node builds and protocol
+# tests. This workflow runs when a push to main or a pull request changes
+# node/ or this workflow file itself.
+#
+# Notes:
+# - No secrets are required. The default GITHUB_TOKEN is sufficient and this
+#   workflow grants it only contents: read; the token is never echoed to logs.
+# - The workspace members (stars-crypto, stars-wire, stars-proto, stars-node)
+#   are covered by fmt/clippy/build/test at the workspace level.
+
+name: "CI · node"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "node/**"
+      - ".github/workflows/ci-node.yml"
+  pull_request:
+    paths:
+      - "node/**"
+      - ".github/workflows/ci-node.yml"
+
+# Least-privilege token for a public repository: read-only access to code.
+permissions:
+  contents: read
+
+# Cancel superseded runs of this workflow on the same ref to save runner time.
+concurrency:
+  group: ci-node-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # Format gate, lint gate, build and test across the whole workspace.
+    name: fmt + clippy + build + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: node
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Stable toolchain with the formatting and linting components installed.
+      - name: Install Rust toolchain (stable, rustfmt, clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      # Formatting gate: every crate in the workspace must be rustfmt-clean.
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      # Lint gate: clippy warnings are treated as errors (-D warnings).
+      # Policy note: keep -D warnings as the enforced standard. If the early
+      # skeleton crates generate unavoidable upstream lints, temporarily allow
+      # warnings and record the exception as an explicit open question in the
+      # relevant ADR — then restore -D warnings once the crate matures.
+      - name: Lint with clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      # Builds every workspace member and its feature combinations as declared
+      # in node/Cargo.toml.
+      - name: Build the workspace
+        run: cargo build
+
+      # Runs the unit and protocol tests of all workspace members.
+      - name: Test the workspace
+        run: cargo test --all

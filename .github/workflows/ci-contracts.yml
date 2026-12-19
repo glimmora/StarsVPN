@@ -1,0 +1,64 @@
+# Continuous integration for the Foundry project under contracts/.
+#
+# Scope per master spec Part XXI §47 (docs/SPEC.md): Solidity compilation and
+# contract unit tests. This workflow runs when a push to main or a pull request
+# changes contracts/ or this workflow file itself.
+#
+# Notes:
+# - No secrets are required. The default GITHUB_TOKEN is sufficient and this
+#   workflow grants it only contents: read; the token is never echoed to logs.
+# - forge-std is declared in the [dependencies] section of contracts/foundry.toml.
+#   Current Foundry releases auto-install missing dependencies during `forge build`,
+#   so no separate `forge install` step is needed.
+# - Nothing here deploys to any network and CI never holds deployment keys.
+
+name: "CI · contracts"
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "contracts/**"
+      - ".github/workflows/ci-contracts.yml"
+  pull_request:
+    paths:
+      - "contracts/**"
+      - ".github/workflows/ci-contracts.yml"
+
+# Least-privilege token for a public repository: read-only access to code.
+permissions:
+  contents: read
+
+# Cancel superseded runs of this workflow on the same ref to save runner time.
+concurrency:
+  group: ci-contracts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    # Compile the Solidity sources and run the Foundry test suite.
+    name: forge build + forge test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Installs the current stable Foundry release (forge, cast, anvil).
+      - name: Install Foundry toolchain
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      # Compilation gate. forge-std auto-installs from foundry.toml [dependencies]
+      # on first build, so this step is self-contained.
+      - name: Compile contracts
+        run: forge build
+
+      # Test gate. -vvv prints full traces (reason strings, reverts) for failures,
+      # which keeps first-run diagnostics useful for a fleet of contributors.
+      - name: Run contract tests
+        run: forge test -vvv

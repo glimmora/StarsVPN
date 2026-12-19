@@ -1,0 +1,27 @@
+[package]
+# stars-node — the StarsVPN VPN node binary.
+#
+# Status: PROPOSED (skeleton). One binary, configured by role (entry /
+# middle / exit) per docs/nodes/overview.md §4.1. The skeleton parses its
+# configuration, prints an honest banner, and idles; listeners, the M3
+# handshake, and the data plane land in milestone M3 (docs/ROADMAP.md).
+name = "stars-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Configuration files are TOML (see config.example.toml at the workspace
+# root). Only the from_str path is used in the skeleton.
+toml = { workspace = true }
+# serde is required here because serde_derive-generated code references the
+# serde crate by absolute path (::serde::...); the Config/LogPolicy derives
+# are emitted by the dedicated serde_derive crate below.
+serde = { workspace = true }
+serde_derive = { workspace = true }
+
+# Workspace crates (path dependencies; unpublished internal crates).
+stars-crypto = { path = "../stars-crypto" }
+stars-proto = { path = "../stars-proto" }
+stars-wire = { path = "../stars-wire" }

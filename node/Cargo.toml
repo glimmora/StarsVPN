@@ -1,0 +1,56 @@
+# StarsVPN node workspace — Rust crates for the VPN node software.
+#
+# Status: PROPOSED (skeleton, SPEC-CANON.md §0). This workspace contains the
+# crate scaffold for the node binary described in docs/nodes/overview.md §4.1.
+# No post-quantum cryptography is implemented yet; the seams live in
+# `stars-crypto` and are filled in milestone M3 (docs/ROADMAP.md, Phases 8–11)
+# from maintained, audited crates only (SPEC-CANON.md §5: never hand-rolled).
+#
+# Design docs that govern the code structure:
+#   docs/nodes/overview.md            — crate responsibilities, role model
+#   docs/architecture/control-plane.md — control-plane messages, handshake
+#   docs/routing/packet-format.md     — v1 data-plane header (all sizes candidate)
+#   docs/cryptography/protocol-versioning.md — version negotiation semantics
+#   docs/clients/client-protocol.md   — shared client protocol, error registry
+
+[workspace]
+# Edition-2021 members with the default resolver would inherit the historical
+# resolver "1" feature-unification rules; "2" is the correct, warning-free choice
+# for edition 2021 workspaces (stable since Rust 1.51).
+resolver = "2"
+members = [
+    "crates/stars-crypto",
+    "crates/stars-wire",
+    "crates/stars-proto",
+    "crates/stars-node",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/glimmora/StarsVPN"
+
+# Shared dependency versions. The skeleton intentionally restricts itself to
+# three extremely stable crates; every additional dependency is reviewed
+# against the security rules in SPEC-CANON.md §5 and §10.
+[workspace.dependencies]
+# serde: serialization for control-plane messages (stars-proto) and key-metadata
+# records (stars-crypto). Stable since 2017; no build-time surprises.
+serde = "1"
+# serde_derive: derive macros for Serialize/Deserialize, kept as an explicit
+# workspace dependency so members can depend on the derive crate directly.
+serde_derive = "1"
+# toml: parsing of node configuration files (config.example.toml format).
+# The from_str/to_str API used here is stable across the 0.8 line.
+toml = "0.8"
+
+[profile.release]
+# Sane defaults for a long-running node binary: full optimization, thin LTO
+# for cross-crate inlining without the build-time cost of full LTO, and
+# single codegen unit so LTO has full visibility.
+# NOTE: the skeleton has no hot loops; these settings are unmeasured defaults
+# and get revisited with benchmarks in M3 (docs/ROADMAP.md honesty rules).
+opt-level = 3
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,26 @@
+# gitleaks configuration for StarsVPN.
+#
+# Mandate (SPEC-CANON §10): secrets never enter this repository; CI secret
+# scanning runs on every push and pull request
+# (.github/workflows/ci-security.yml).
+#
+# Design decision: extend the strict gitleaks default rule set and add NO
+# allowlist. The default detectors are deliberately strict — entropy-based
+# generic rules can flag hex or base64-looking material such as public test
+# vectors discussed in docs/cryptography/. That is acceptable: a false
+# positive is triaged by a human, and a real hit is a finding.
+#
+# If an exact fixture file ever becomes a persistent, verified false positive,
+# allowlist ONLY that exact file path — never a detector pattern, never an
+# extension, never a directory. Keep the example below commented out until
+# such a case is confirmed:
+#
+# [allowlist]
+# description = "single verified false-positive fixture (exact path only)"
+# paths = ['''^docs/cryptography/ml-kem\.md$''']
+
+title = "gitleaks config for StarsVPN (strict defaults, no allowlist)"
+
+[extend]
+# Inherit every default gitleaks detector unchanged.
+useDefault = true
