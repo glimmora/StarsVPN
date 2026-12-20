@@ -20,6 +20,8 @@ serde = { workspace = true, features = ["derive"] }
 # Cryptography stack (see node/Cargo.toml [workspace.dependencies] for the
 # review rationale per crate). All versions are workspace-pinned.
 ml-kem = { workspace = true }
+ml-dsa = { workspace = true }
+aes-gcm = { workspace = true }
 x25519-dalek = { workspace = true }
 chacha20poly1305 = { workspace = true }
 hkdf = { workspace = true }

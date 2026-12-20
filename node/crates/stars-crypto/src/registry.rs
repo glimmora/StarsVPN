@@ -27,11 +27,14 @@
 //! ([`crate::aead`], [`crate::kdf`], [`crate::kem`], [`crate::sig`]) until the
 //! registry encoding freeze; they are opaque `u16` values on the wire.
 //!
-//! The implementation column is honest: [`SIG_ML_DSA_65`] is Active in the
-//! registry but not implemented in this crate (no maintained ML-DSA-65 crate
-//! integrated yet), so NodeIdentity negotiation refuses until the seam is
-//! filled. AES-256-GCM is listed for the hardware-AES branch and is likewise
-//! not implemented.
+//! The implementation column is honest: every ACTIVE row in this table is
+//! implemented in this build — ChaCha20-Poly1305 in [`crate::aead_chacha`],
+//! AES-256-GCM in [`crate::aead_aesgcm`] as the hardware-AES alternative to
+//! the ChaCha20-Poly1305 primary (SPEC-CANON.md §5), HKDF-SHA-256 in
+//! [`crate::kdf_hkdf`], the hybrid KEM in [`crate::hybrid`], and
+//! [`SIG_ML_DSA_65`] in [`crate::mldsa`]. Until suite selection is wired
+//! into the data plane, the packet AEAD still seals with the ChaCha
+//! primary; the AES row is negotiable but not yet selected.
 
 use crate::aead::{AEAD_AES_256_GCM, AEAD_CHACHA20_POLY1305};
 use crate::kdf::KDF_HKDF_SHA256;
@@ -146,7 +149,7 @@ pub const REGISTRY: &[SuiteRow] = &[
         name: "AES-256-GCM",
         pq_required: false,
         status: SuiteStatus::Active,
-        implemented: false,
+        implemented: true,
     },
     SuiteRow {
         context: Context::NodeIdentity,
@@ -154,7 +157,7 @@ pub const REGISTRY: &[SuiteRow] = &[
         name: "ML-DSA-65",
         pq_required: true,
         status: SuiteStatus::Active,
-        implemented: false,
+        implemented: true,
     },
 ];
 
@@ -387,25 +390,33 @@ mod tests {
             Ok(AEAD_CHACHA20_POLY1305)
         );
         // Highest mutual ACTIVE+implemented identifier wins, whatever the
-        // offer order (AES-256-GCM is listed but not implemented, so it is
-        // skipped even though its identifier is the higher one).
+        // offer or supported order: AES-256-GCM now beats ChaCha20-Poly1305
+        // as the highest implemented mutual id (0x0102 > 0x0101).
         assert_eq!(
             negotiate(
                 Context::PacketAead,
                 &[AEAD_CHACHA20_POLY1305, AEAD_AES_256_GCM],
                 &[AEAD_AES_256_GCM, AEAD_CHACHA20_POLY1305]
             ),
-            Ok(AEAD_CHACHA20_POLY1305)
+            Ok(AEAD_AES_256_GCM)
         );
-        // An offer that only names the unimplemented AES row has no mutual
-        // suite (the context is not PQ-gated).
+        assert_eq!(
+            negotiate(
+                Context::PacketAead,
+                &[AEAD_CHACHA20_POLY1305, AEAD_AES_256_GCM],
+                &[AEAD_CHACHA20_POLY1305, AEAD_AES_256_GCM]
+            ),
+            Ok(AEAD_AES_256_GCM)
+        );
+        // An offer naming only the AES row negotiates it directly (the
+        // context is not PQ-gated).
         assert_eq!(
             negotiate(
                 Context::PacketAead,
                 &[AEAD_AES_256_GCM],
                 &[AEAD_AES_256_GCM]
             ),
-            Err(NegotiationError::NoMutualSuite)
+            Ok(AEAD_AES_256_GCM)
         );
     }
 
@@ -473,12 +484,12 @@ mod tests {
             ),
             Ok(KEM_X25519_PLUS_ML_KEM_768)
         );
-        // The NodeIdentity floor holds even though ML-DSA-65 is not
-        // implemented yet: nothing is negotiated, and the failure is the
-        // policy floor rather than a silent downgrade.
+        // ML-DSA-65 is implemented now, so the post-quantum offer
+        // negotiates instead of hitting the policy floor; a classical-only
+        // offer would still be refused (exercised on HopKem above).
         assert_eq!(
             negotiate(Context::NodeIdentity, &[SIG_ML_DSA_65], &[SIG_ML_DSA_65]),
-            Err(NegotiationError::PolicyFloorRefused)
+            Ok(SIG_ML_DSA_65)
         );
     }
 

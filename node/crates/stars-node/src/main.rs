@@ -19,9 +19,11 @@
 //! signal handling. The cryptography those pieces need is implemented and
 //! unit-tested in the workspace but is **unaudited and attached to no
 //! listener** (stars-crypto hybrid handshake + onion, stars-wire framing,
-//! stars-proto envelope + per-hop messages, `identity` here); the ML-DSA-65
-//! node signature scheme is a verification seam only. Nothing in the banner
-//! may claim more than that.
+//! stars-proto envelope + per-hop messages, `identity` here); node
+//! signatures are real FIPS 204 ML-DSA-65 (unaudited), exercised end to end
+//! by the integration test below — the production signer attaches with the
+//! M3 control-plane listener. Nothing in the banner may claim more than
+//! that.
 //!
 //! ## Ctrl-C / shutdown (std-only skeleton)
 //!
@@ -35,9 +37,11 @@
 //! decision (async vs sync threading model), not before.
 
 mod config;
-// Node identity key handling (implemented, unaudited). Nothing in the idle
-// loop consumes it yet: the control-plane listener that loads the seed from
-// `keys_dir` and runs the handshake against it lands with the M3 runtime.
+// Node identity key handling: the ML-KEM-768 decapsulation key and the
+// ML-DSA-65 signing key with their seed files (implemented, unaudited).
+// Nothing in the idle loop consumes them yet: the control-plane listener
+// that loads the key files from `keys_dir` and runs the handshake against
+// the identity lands with the M3 runtime.
 #[allow(dead_code)]
 mod identity;
 mod role;
@@ -93,8 +97,9 @@ fn run() -> Result<(), String> {
         stars_crypto::kem::KemSuite::X25519PlusMlKem768.name()
     );
     println!(
-        "node identity: ML-KEM-768 key handling IMPLEMENTED (unaudited) in \
-         identity; {} is a verification seam only",
+        "node identity: ML-KEM-768 + {} key handling IMPLEMENTED (unaudited) in \
+         identity; signatures are real FIPS 204 ML-DSA-65 (stars_crypto::mldsa, \
+         unaudited) and attach to a listener with the M3 runtime",
         stars_crypto::sig::SigSuite::MlDsa65.name()
     );
     println!(
@@ -390,9 +395,10 @@ metrics_bind = "127.0.0.1:9710"
         };
         use stars_crypto::kdf::KDF_HKDF_SHA256;
         use stars_crypto::kem::KEM_X25519_PLUS_ML_KEM_768;
+        use stars_crypto::mldsa::{self, MlDsa65Key};
         use stars_crypto::onion::{peel_onion, seal_onion, Direction, LayerSpec, OnionError};
         use stars_crypto::replay::ReplayWindow;
-        use stars_crypto::sig::SigError;
+        use stars_crypto::sig::{SigError, ML_DSA_65_SIGNATURE_BYTES, SIG_CONTEXT_SETUP_ACK};
         use stars_proto::Error;
         use stars_wire::onion::{decode_layer_body, encode_layer_body, HopHint};
         use stars_wire::PacketHeader;
@@ -403,32 +409,42 @@ metrics_bind = "127.0.0.1:9710"
         let middle_addr = SocketAddr::from_str("192.0.2.20:9701").expect("valid address");
         let exit_addr = SocketAddr::from_str("192.0.2.30:9701").expect("valid address");
 
-        // Three independently seeded relays; each holds only its own identity.
+        // Three independently seeded relays; each holds only its own identity
+        // (an explicit ML-KEM seed AND an explicit ML-DSA-65 signing seed — a
+        // node identity is both keys, with no default signing seed).
         let identities = [
-            NodeIdentity::from_seed(&[0xe1u8; 64]),
-            NodeIdentity::from_seed(&[0xe2u8; 64]),
-            NodeIdentity::from_seed(&[0xe3u8; 64]),
+            NodeIdentity::from_seeds(&[0xe1u8; 64], &[0x71u8; 32]),
+            NodeIdentity::from_seeds(&[0xe2u8; 64], &[0x72u8; 32]),
+            NodeIdentity::from_seeds(&[0xe3u8; 64], &[0x73u8; 32]),
         ];
-        let commitments = [[0xd1u8; 32], [0xd2u8; 32], [0xd3u8; 32]];
+        // The commitment each relay presents is the hash of its ML-DSA-65
+        // verification key; the client knows it from the directory entry.
+        let commitments = [
+            identities[0].vk_hash(),
+            identities[1].vk_hash(),
+            identities[2].vk_hash(),
+        ];
         let responders = [
             Responder::new(identities[0].mlkem_key().clone(), commitments[0]),
             Responder::new(identities[1].mlkem_key().clone(), commitments[1]),
             Responder::new(identities[2].mlkem_key().clone(), commitments[2]),
         ];
+        // The responder advertises exactly the identity's commitment.
+        for (index, responder) in responders.iter().enumerate() {
+            assert_eq!(
+                responder.node_identity_commitment(),
+                identities[index].vk_hash()
+            );
+        }
 
-        // ML-DSA-65 is a verification seam only: a deterministic test signer
-        // stands in for the node identity signature over the ack transcript.
-        let signer = |transcript: &[u8]| -> Result<Vec<u8>, SigError> {
-            Ok(transcript.iter().map(|byte| byte.wrapping_add(1)).collect())
-        };
-        let verifier = |message: &[u8], signature: &[u8]| -> Result<(), SigError> {
-            let expected: Vec<u8> = message.iter().map(|byte| byte.wrapping_add(1)).collect();
-            if signature == expected.as_slice() {
-                Ok(())
-            } else {
-                Err(SigError::VerificationFailed)
-            }
-        };
+        // Real ML-DSA-65 (FIPS 204) signatures: each relay signs its ack
+        // over the signed transcript under the pinned setup-ack context, and
+        // the client verifies under the matching verification key.
+        let signing_keys = [
+            MlDsa65Key::from_seed(&[0x51u8; 32]),
+            MlDsa65Key::from_seed(&[0x52u8; 32]),
+            MlDsa65Key::from_seed(&[0x53u8; 32]),
+        ];
 
         // --- Circuit setup: one hybrid handshake per hop ---------------------
         let mut client_rng = TestRng::new(22);
@@ -485,9 +501,25 @@ metrics_bind = "127.0.0.1:9710"
                 "codec and transcript layouts diverge"
             );
 
+            // This hop's real ML-DSA-65 signing/verifying pair. The signer
+            // is consumed by respond (FnOnce), so it is built per hop here.
+            let vk = signing_keys[usize::from(hop_index)].verification_key();
+            let sig_rng_seed = 0x70u64 + u64::from(hop_index);
+            let signer = |msg: &[u8]| {
+                signing_keys[usize::from(hop_index)].sign(
+                    SIG_CONTEXT_SETUP_ACK,
+                    msg,
+                    &mut TestRng::new(sig_rng_seed),
+                )
+            };
+            let verifier =
+                |msg: &[u8], sig: &[u8]| mldsa::verify(&vk, SIG_CONTEXT_SETUP_ACK, msg, sig);
+
             let (ack, node_chain) = responders[usize::from(hop_index)]
                 .respond(&setup, [0x5au8; 32], &mut node_rng, signer)
                 .expect("node responds");
+            // A real ML-DSA-65 signature has the FIPS 204 published size.
+            assert_eq!(ack.signature.len(), ML_DSA_65_SIGNATURE_BYTES);
             let proto_ack = stars_proto::hop_setup::HopSetupAck {
                 version: ack.version,
                 kem_suite: ack.kem_suite,
@@ -504,6 +536,18 @@ metrics_bind = "127.0.0.1:9710"
                 &ack_bytes[..stars_proto::hop_setup::HOP_SETUP_ACK_TRANSCRIPT_BYTES],
                 ack.signed_bytes().as_slice(),
                 "codec and signed-transcript layouts diverge"
+            );
+            // The wire layout pins the ML-DSA-65 signature length: the u16
+            // sig_len field holds 3,309 and the message ends right after the
+            // signature.
+            let sig_len_field = u16::from_be_bytes([
+                ack_bytes[stars_proto::hop_setup::HOP_SETUP_ACK_TRANSCRIPT_BYTES],
+                ack_bytes[stars_proto::hop_setup::HOP_SETUP_ACK_TRANSCRIPT_BYTES + 1],
+            ]);
+            assert_eq!(usize::from(sig_len_field), ML_DSA_65_SIGNATURE_BYTES);
+            assert_eq!(
+                ack_bytes.len(),
+                stars_proto::hop_setup::HOP_SETUP_ACK_FIXED_BYTES + ML_DSA_65_SIGNATURE_BYTES
             );
 
             let (client_chain, _transcript) = initiator
@@ -670,5 +714,90 @@ metrics_bind = "127.0.0.1:9710"
         let decoded = decode_layer_body(&framed).expect("decodes");
         assert_eq!(decoded.inner, payload);
         assert_eq!(decoded.padding_len, 7);
+    }
+
+    // Negative cases for the real signature path: a flipped signature byte
+    // and a wrong FIPS 204 context string each fail the handshake with the
+    // registry's VerificationFailed error. One hop, everything else
+    // identical to the three-hop integration test above.
+    #[test]
+    fn handshake_rejects_corrupt_or_wrong_context_signature() {
+        use crate::identity::test_support::TestRng;
+        use crate::identity::NodeIdentity;
+        use stars_crypto::aead::AEAD_CHACHA20_POLY1305;
+        use stars_crypto::hybrid::{HandshakeError, HopSetupParams, Initiator, Responder};
+        use stars_crypto::kdf::KDF_HKDF_SHA256;
+        use stars_crypto::kem::KEM_X25519_PLUS_ML_KEM_768;
+        use stars_crypto::mldsa::{self, MlDsa65Key};
+        use stars_crypto::sig::{SigError, ML_DSA_65_SIGNATURE_BYTES, SIG_CONTEXT_SETUP_ACK};
+
+        let identity = NodeIdentity::from_seeds(&[0xe1u8; 64], &[0x71u8; 32]);
+        let signing_key = MlDsa65Key::from_seed(&[0x51u8; 32]);
+        let vk = signing_key.verification_key();
+        let responder = Responder::new(identity.mlkem_key().clone(), identity.vk_hash());
+        let params = HopSetupParams {
+            kem_suite: KEM_X25519_PLUS_ML_KEM_768,
+            kdf_suite: KDF_HKDF_SHA256,
+            aead_suite: AEAD_CHACHA20_POLY1305,
+            hop_index: 0,
+            hop_count: 1,
+            circuit_id: 0xc1c1_c1c1,
+            circuit_nonce: [0xc1; 32],
+            client_identity_commitment: [0xc2; 32],
+            quote_hash: [0xc3; 32],
+            escrow_id: [0xc4; 32],
+        };
+
+        // complete() consumes the initiator, so every case runs its own
+        // exchange; each ack is signed under the pinned setup-ack context
+        // ("starsvpn/identity/setup-ack").
+        let (setup, initiator) = Initiator::start(
+            &params,
+            &identity.ek_bytes(),
+            identity.vk_hash(),
+            &mut TestRng::new(31),
+        )
+        .expect("setup starts");
+        let (ack, _node_chain) = responder
+            .respond(&setup, [0x5au8; 32], &mut TestRng::new(32), |msg| {
+                signing_key.sign(SIG_CONTEXT_SETUP_ACK, msg, &mut TestRng::new(33))
+            })
+            .expect("node responds");
+        assert_eq!(ack.signature.len(), ML_DSA_65_SIGNATURE_BYTES);
+
+        // One flipped bit anywhere in the 3,309-byte signature fails.
+        let mut corrupt = ack.clone();
+        let last = corrupt.signature.len() - 1;
+        corrupt.signature[last] ^= 0x01;
+        match initiator.complete(&corrupt, |msg: &[u8], sig: &[u8]| {
+            mldsa::verify(&vk, SIG_CONTEXT_SETUP_ACK, msg, sig)
+        }) {
+            Err(HandshakeError::Signature(SigError::VerificationFailed)) => {}
+            Err(other) => panic!("unexpected handshake failure: {other:?}"),
+            Ok(_) => panic!("a corrupted signature must fail the handshake"),
+        }
+
+        // A signature produced under one context string does not verify
+        // under another: FIPS 204 binds the context into every signature,
+        // so cross-surface signature replay fails closed.
+        let (setup, initiator) = Initiator::start(
+            &params,
+            &identity.ek_bytes(),
+            identity.vk_hash(),
+            &mut TestRng::new(41),
+        )
+        .expect("setup starts");
+        let (ack, _node_chain) = responder
+            .respond(&setup, [0x5au8; 32], &mut TestRng::new(42), |msg| {
+                signing_key.sign(SIG_CONTEXT_SETUP_ACK, msg, &mut TestRng::new(43))
+            })
+            .expect("node responds");
+        match initiator.complete(&ack, |msg: &[u8], sig: &[u8]| {
+            mldsa::verify(&vk, b"starsvpn/identity/other", msg, sig)
+        }) {
+            Err(HandshakeError::Signature(SigError::VerificationFailed)) => {}
+            Err(other) => panic!("unexpected handshake failure: {other:?}"),
+            Ok(_) => panic!("a wrong-context signature must fail the handshake"),
+        }
     }
 }

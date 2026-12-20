@@ -41,9 +41,11 @@ use serde_derive::{Deserialize, Serialize};
 
 // M3 wire modules (implemented, unaudited): the canonical binary control-plane
 // envelope and the per-hop handshake messages. Kept as separate files so the
-// exact transcript bytes live next to their codec.
+// exact transcript bytes live next to their codec. `rekey` is the byte-exact
+// codec for the REKEY_SYNC epoch-confirmation body (envelope type 5).
 pub mod envelope;
 pub mod hop_setup;
+pub mod rekey;
 
 /// v1 control-plane (handshake) protocol version. Distinct in meaning from
 /// `stars_wire::PROTOCOL_VERSION` (the data-plane packet version), per the

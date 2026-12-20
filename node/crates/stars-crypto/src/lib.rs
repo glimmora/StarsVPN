@@ -17,10 +17,10 @@
 //! | Module | Responsibility | Status |
 //! |---|---|---|
 //! | [`replay`] | per-hop sliding-window replay filter | implemented in this skeleton |
-//! | [`aead`] | AEAD seam (ChaCha20-Poly1305 primary) | PROPOSED — integration in M3 |
-//! | [`kdf`] | KDF seam (HKDF-SHA-256, versioned suites) | PROPOSED — integration in M3 |
-//! | [`kem`] | KEM seam (hybrid X25519 + ML-KEM-768) | PROPOSED — integration in M3 |
-//! | [`sig`] | signature seam (ML-DSA-65 node identity) | PROPOSED — integration in M3 |
+//! | [`aead`] | AEAD seam — ChaCha20-Poly1305 and AES-256-GCM | IMPLEMENTED (unaudited) |
+//! | [`kdf`] | KDF seam (HKDF-SHA-256, versioned suites) | IMPLEMENTED (unaudited) |
+//! | [`kem`] | KEM seam (hybrid X25519 + ML-KEM-768) | IMPLEMENTED (unaudited) |
+//! | [`sig`] | signature seam (ML-DSA-65 node identity) | IMPLEMENTED (unaudited) |
 //!
 //! Numeric suite identifiers in this crate are **candidate** values pending
 //! the agility-registry encoding freeze (ADR-0018,
@@ -33,9 +33,11 @@ use serde::{Deserialize, Serialize};
 // Implementations of the seams below: maintained-crate wrappers, the
 // agility registry (ADR-0018), the per-hop hybrid handshake (ADR-0011) and
 // the AEAD onion data plane. Each is documented as IMPLEMENTED (unaudited).
+pub mod aead_aesgcm;
 pub mod aead_chacha;
 pub mod hybrid;
 pub mod kdf_hkdf;
+pub mod mldsa;
 pub mod mlkem;
 pub mod onion;
 pub mod registry;
@@ -297,9 +299,12 @@ pub mod aead {
     //! (docs/routing/packet-format.md §4.1). AEAD tag length is 16 bytes for
     //! both v1 candidates (fixed by the constructions, not a free parameter).
     //!
-    //! Status: PROPOSED — no implementation; a maintained crate backs this
-    //! seam in M3. Constants here are the candidate registry rows
-    //! (docs/adr/0018-cryptographic-agility.md).
+    //! Status: IMPLEMENTED (unaudited) — [`crate::aead_chacha::AeadChacha20Poly1305`]
+    //! (ChaCha20-Poly1305, RFC 8439) and [`crate::aead_aesgcm::AeadAes256Gcm`]
+    //! (AES-256-GCM, NIST SP 800-38D) fill this seam via maintained crates;
+    //! the data plane still seals with the ChaCha20-Poly1305 primary until
+    //! suite selection is wired into [`crate::onion`]. Constants here are
+    //! the registry rows (docs/adr/0018-cryptographic-agility.md).
 
     /// Candidate suite identifier: ChaCha20-Poly1305 (v1 primary).
     pub const AEAD_CHACHA20_POLY1305: u16 = 0x0101;
@@ -393,7 +398,8 @@ pub mod kdf {
     //! flipping any version or suite byte in the offer changes the derived
     //! keys (docs/cryptography/protocol-versioning.md §4.2).
     //!
-    //! Status: PROPOSED — no implementation; M3 fills the seam.
+    //! Status: IMPLEMENTED (unaudited) — [`crate::kdf_hkdf::KdfHkdfSha256`] fills
+    //! the seam via the maintained `hkdf` crate.
 
     /// Candidate suite identifier: HKDF-SHA-256 (v1 KDF).
     pub const KDF_HKDF_SHA256: u16 = 0x0201;
@@ -498,8 +504,10 @@ pub mod kem {
     //! interoperability freeze. ML-KEM material is kilobyte-scale and moves
     //! at setup only, never per packet (docs/routing/packet-format.md §4.4).
     //!
-    //! Status: PROPOSED — no implementation; this module defines the seam
-    //! and the size constants the M3 integration must match exactly.
+    //! Status: IMPLEMENTED (unaudited) — ML-KEM-768 lives in
+    //! [`crate::mlkem`] and the transcript-bound hybrid construction in
+    //! [`crate::hybrid`]; the one-shot trait below remains as a compatibility
+    //! seam (v1 uses the hybrid module).
 
     /// Candidate suite identifier: hybrid X25519 + ML-KEM-768 (v1 KEM).
     pub const KEM_X25519_PLUS_ML_KEM_768: u16 = 0x0301;
@@ -629,7 +637,9 @@ pub mod sig {
     //! announcements, handshake acks, error envelopes) — never a shared
     //! default context.
     //!
-    //! Status: PROPOSED — no implementation; this module defines the seam.
+    //! Status: IMPLEMENTED (unaudited) — [`crate::mldsa`] fills the seam via
+    //! the maintained `ml-dsa` crate (FIPS 204); the handshake keeps the
+    //! closure injection point so tests can stand in for a signing key.
 
     /// Candidate suite identifier: ML-DSA-65 (v1 identity signature).
     pub const SIG_ML_DSA_65: u16 = 0x0401;
@@ -666,6 +676,13 @@ pub mod sig {
         }
     }
 
+    /// FIPS 204 context string for handshake setup acknowledgments — the
+    /// first surface pinned per ADR-0018 (distinct, non-empty context per
+    /// surface; docs/cryptography/authentication.md §4.1,
+    /// docs/cryptography/ml-dsa.md §4.1). Other surfaces add their own
+    /// constants as they are implemented; never share a context string.
+    pub const SIG_CONTEXT_SETUP_ACK: &[u8] = b"starsvpn/identity/setup-ack";
+
     /// Failures a signature implementation reports. Verification failures
     /// surface as `SIGNATURE_INVALID` (candidate code 1017,
     /// docs/api/errors.md §4.2).
@@ -675,6 +692,10 @@ pub mod sig {
         InvalidKeyLength,
         /// The signature has the wrong length for the suite.
         InvalidSignatureLength,
+        /// The FIPS 204 context string is empty or longer than 255 bytes
+        /// (enforced by the wrapper: FIPS 204 itself permits any context,
+        /// but StarsVPN pins distinct, non-empty per-surface strings).
+        InvalidContextLength,
         /// The signature did not verify for this key/message/context.
         VerificationFailed,
     }
@@ -684,6 +705,7 @@ pub mod sig {
             match self {
                 SigError::InvalidKeyLength => write!(f, "invalid signature key length"),
                 SigError::InvalidSignatureLength => write!(f, "invalid signature length"),
+                SigError::InvalidContextLength => write!(f, "invalid signature context length"),
                 SigError::VerificationFailed => write!(f, "signature verification failed"),
             }
         }
@@ -693,14 +715,23 @@ pub mod sig {
 
     /// Seam trait for signature suites.
     ///
-    /// M3 implements this for ML-DSA-65: `context` is the FIPS 204 context
-    /// string for the calling surface (pinned per surface, see module docs).
+    /// [`crate::mldsa`] implements this for ML-DSA-65: `context` is the
+    /// FIPS 204 context string for the calling surface (pinned per surface,
+    /// see module docs). `sign` takes an RNG so implementations can enforce
+    /// hedged (randomized) signing; production passes the OS entropy source,
+    /// tests a deterministic generator.
     pub trait SignatureScheme {
         /// Candidate suite identifier this implementation realizes.
         const SUITE_ID: u16;
 
-        /// Signs `message` under `secret_key` and `context`.
-        fn sign(secret_key: &[u8], context: &[u8], message: &[u8]) -> Result<Vec<u8>, SigError>;
+        /// Signs `message` under `secret_key` and `context`, drawing
+        /// randomness for hedged (randomized) signatures from `rng`.
+        fn sign(
+            secret_key: &[u8],
+            context: &[u8],
+            message: &[u8],
+            rng: &mut dyn rand_core::CryptoRng,
+        ) -> Result<Vec<u8>, SigError>;
 
         /// Verifies `signature` over `message` under `public_key` and
         /// `context`. Callers fail closed on `Err`.

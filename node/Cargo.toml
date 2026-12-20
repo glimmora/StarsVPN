@@ -49,6 +49,16 @@ toml = "1.2"
 # feature supplies OS randomness for keygen/encapsulation; `zeroize` erases
 # secret material on drop.
 ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
+# ml-dsa: FIPS 204 ML-DSA-65 (node identity signatures, ADR-0018 NodeIdentity
+# context). RustCrypto (same reviewed family as ml-kem); its rand_core 0.10
+# pin matches the workspace. No pkcs8: keys are raw 32-byte FIPS 204 seeds
+# (the mlkem.rs key-file precedent). `default-features = false` drops pkcs8.
+ml-dsa = { version = "0.1", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
+# aes-gcm: AES-256-GCM (NIST SP 800-38D) for the hardware-AES registry row
+# (AEAD_AES_256_GCM, 0x0102). 0.11 shares the aead 0.6 / cipher 0.5 stack
+# with chacha20poly1305 0.11 (one aead in the tree); `zeroize` clears the
+# AES key schedule and GHASH state on drop.
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "zeroize"] }
 # x25519-dalek: X25519 ephemeral Diffie-Hellman (RFC 7748) for the classical
 # half of the hybrid handshake; `getrandom` enables OS-seeded keygen.
 x25519-dalek = { version = "3", features = ["getrandom"] }

@@ -41,15 +41,16 @@
 //! ([`HandshakeError::ConfirmationFailed`]). Corrupting the ML-KEM ciphertext
 //! or either X25519 share fails here, never later in the data plane.
 //!
-//! ## Node authentication is a seam
+//! ## Node authentication
 //!
 //! The ack is signed with the node's ML-DSA-65 identity key over exactly
-//! [`HopSetupAck::signed_bytes`] (prefix plus confirm tag). No maintained
-//! ML-DSA-65 crate is integrated yet, so the signature check enters through
-//! the `verify` closure of [`Initiator::complete`] and the `sign` closure of
-//! [`Responder::respond`]; production wires the FIPS 204 context string for
-//! handshake acks (docs/cryptography/authentication.md) behind those
-//! closures, tests use a deterministic stand-in.
+//! [`HopSetupAck::signed_bytes`] (prefix plus confirm tag). The signature
+//! check enters through the `verify` closure of [`Initiator::complete`] and
+//! the `sign` closure of [`Responder::respond`]: production wires the real
+//! ML-DSA-65 key pair ([`crate::mldsa`]) with the FIPS 204 context string
+//! for handshake acks ([`crate::sig::SIG_CONTEXT_SETUP_ACK`]), while tests
+//! may use deterministic stand-ins. The closure injection point stays so
+//! the handshake logic remains testable without a signing key present.
 //!
 //! ## Post-quantum forward secrecy: known limitation
 //!
@@ -117,6 +118,13 @@ pub const CONFIRM_KEY_INFO: &[u8] = b"StarsVPN v1 hop confirm";
 
 /// HKDF-Extract salt for the rekey ratchet ([`HopKeyChain::advance`]).
 pub const REKEY_SALT: &[u8] = b"StarsVPN v1 rekey";
+
+/// HKDF `info` string for the rekey epoch-confirmation key
+/// ([`rekey_confirmation_tag`]). Deliberately distinct from
+/// [`HOP_KEYS_INFO`] (the per-hop key expansion) and [`CONFIRM_KEY_INFO`]
+/// (the handshake confirmation): one purpose, one info string, so a tag
+/// under one purpose's key can never verify under another's.
+pub const REKEY_CONFIRM_INFO: &[u8] = b"StarsVPN v1 rekey confirm";
 
 const HASH_BYTES: usize = 32;
 const KEY_BYTES: usize = 32;
@@ -523,6 +531,71 @@ pub fn confirm_tag(keys: &HopKeyChain, transcript: &[u8; HASH_BYTES]) -> [u8; CO
         .expect("an empty plaintext seals to exactly one 16-byte tag")
 }
 
+/// The rekey epoch-confirmation tag: the ChaCha20-Poly1305 tag of an empty
+/// message under
+/// `HKDF-Expand(HKDF-Extract([`REKEY_SALT`], prk), [`REKEY_CONFIRM_INFO`], 32)`
+/// with the all-zero nonce (used once per confirmation key) and the **next**
+/// epoch, `(keys.epoch + 1).to_be_bytes()`, as associated data.
+///
+/// This mirrors [`confirm_tag`]'s construction — expand a purpose-specific
+/// 32-byte key from the chain's pseudorandom key, seal an empty plaintext
+/// under the all-zero nonce, keep the 16-byte tag — with the ratcheted
+/// `HKDF-Extract` prk of the rekey chain in place of the handshake prk and
+/// the next epoch in place of the transcript. The tag is computed WITHOUT
+/// advancing the chain: the sender calls this before
+/// [`HopKeyChain::advance`] and ships the tag alongside the rekey
+/// announcement; the receiver recomputes it from its own chain
+/// ([`rekey_confirm`]) and advances only on a match. Only a holder of the
+/// current chain prk can produce the tag, and the epoch in the associated
+/// data binds it to exactly one epoch, so a captured tag cannot confirm any
+/// later ratchet step.
+pub fn rekey_confirmation_tag(keys: &HopKeyChain) -> [u8; CONFIRM_TAG_BYTES] {
+    let rekey_prk = extract(REKEY_SALT, keys.prk.as_slice());
+    let confirm_key = expand(&rekey_prk, REKEY_CONFIRM_INFO, KEY_BYTES)
+        .expect("KEY_BYTES is a nonzero constant within the expand limit");
+    let sealed = AeadChacha20Poly1305::seal(
+        &confirm_key,
+        &[0u8; 12],
+        &(keys.epoch + 1).to_be_bytes(),
+        &[],
+    )
+    .expect("fixed key and nonce lengths; an empty plaintext cannot overflow");
+    sealed
+        .as_slice()
+        .try_into()
+        .expect("an empty plaintext seals to exactly one 16-byte tag")
+}
+
+/// Verifies a rekey epoch-confirmation tag from the peer. `epoch` must be
+/// exactly `keys.epoch + 1` — anything else, including the current or an
+/// older epoch, is refused with [`HandshakeError::ConfirmationFailed`]
+/// before any comparison — and the tag must match
+/// [`rekey_confirmation_tag`] under the receiver's own chain, compared in
+/// constant time. A mismatch means the peer is not ratcheting the same
+/// chain, or is replaying an earlier confirmation, and fails closed.
+///
+/// The chain is NOT mutated: the caller calls [`HopKeyChain::advance`] only
+/// after this returns `Ok`, so a failed verification never moves the
+/// receiver's keys out of step with the sender's view.
+///
+/// Handler mapping: a failure of this check on the rekey path surfaces as
+/// `REKEY_FAILED` (1026) on the wire via `stars_proto::Error::RekeyFailed`.
+pub fn rekey_confirm(
+    keys: &HopKeyChain,
+    epoch: u64,
+    tag: &[u8; CONFIRM_TAG_BYTES],
+) -> Result<(), HandshakeError> {
+    if epoch != keys.epoch + 1 {
+        return Err(HandshakeError::ConfirmationFailed);
+    }
+    let expected = rekey_confirmation_tag(keys);
+    if constant_time_eq(&expected, tag) {
+        Ok(())
+    } else {
+        Err(HandshakeError::ConfirmationFailed)
+    }
+}
+
 /// Constant-time equality for fixed-size tags: the comparison time does not
 /// depend on where the first differing byte is.
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -774,11 +847,13 @@ impl Responder {
 #[cfg(test)]
 mod tests {
     use super::{
-        combine, confirm_tag, constant_time_eq, transcript_hash, HandshakeError, HopKeyChain,
-        HopSetup, HopSetupAck, HopSetupParams, Initiator, Responder, CONFIRM_KEY_INFO,
-        CONFIRM_TAG_BYTES, HANDSHAKE_VERSION, HOP_KEYS_INFO, HOP_KEYS_OKM_BYTES, TRANSCRIPT_LABEL,
+        combine, confirm_tag, constant_time_eq, rekey_confirm, rekey_confirmation_tag,
+        transcript_hash, HandshakeError, HopKeyChain, HopSetup, HopSetupAck, HopSetupParams,
+        Initiator, Responder, CONFIRM_KEY_INFO, CONFIRM_TAG_BYTES, HANDSHAKE_VERSION,
+        HOP_KEYS_INFO, HOP_KEYS_OKM_BYTES, KEY_BYTES, REKEY_CONFIRM_INFO, TRANSCRIPT_LABEL,
     };
-    use crate::aead::{AEAD_AES_256_GCM, AEAD_CHACHA20_POLY1305};
+    use crate::aead::{Aead, AEAD_AES_256_GCM, AEAD_CHACHA20_POLY1305};
+    use crate::aead_chacha::AeadChacha20Poly1305;
     use crate::kdf::KDF_HKDF_SHA256;
     use crate::kdf_hkdf::expand;
     use crate::kem::{KemError, KEM_X25519_PLUS_ML_KEM_768, ML_KEM_768_ENCAPSULATION_KEY_BYTES};
@@ -1235,12 +1310,13 @@ mod tests {
             start_error(&fx, &classical),
             HandshakeError::SuiteUnsupported(0x0300)
         );
+        // AES-256-GCM (0x0102) is now an implemented PacketAead row
+        // (aead_aesgcm), so a setup naming it is accepted: both v1 AEAD
+        // candidates are selectable, and the highest implemented mutual id
+        // wins the negotiation.
         let mut setup = setup;
         setup.aead_suite = AEAD_AES_256_GCM;
-        assert_eq!(
-            fx.respond(&setup),
-            Err(HandshakeError::SuiteUnsupported(AEAD_AES_256_GCM))
-        );
+        assert!(fx.respond(&setup).is_ok());
         // A suite from another context is unknown in the wrong slot.
         let mut wrong_context = params(1);
         wrong_context.aead_suite = KDF_HKDF_SHA256;
@@ -1357,6 +1433,96 @@ mod tests {
         // Information strings are the documented constants.
         assert_eq!(HOP_KEYS_INFO, b"StarsVPN v1 hop keys");
         assert_eq!(super::REKEY_SALT, b"StarsVPN v1 rekey");
+    }
+
+    #[test]
+    fn rekey_confirmation_tag_is_epoch_bound_and_shared() {
+        let fx = Fixture::new();
+        let (setup, initiator) = fx.start(&params(1));
+        let (ack, node_chain) = fx.respond(&setup).expect("node responds");
+        let (client_chain, _) = complete(initiator, &ack).expect("client completes");
+        assert_eq!(client_chain, node_chain);
+
+        // Equal chains derive the same confirmation tag.
+        let tag = rekey_confirmation_tag(&client_chain);
+        assert_eq!(tag, rekey_confirmation_tag(&node_chain));
+
+        // The tag is bound to the next epoch: once the chain has advanced,
+        // the recomputed tag no longer matches.
+        let mut advanced = client_chain.clone();
+        advanced.advance();
+        assert_ne!(tag, rekey_confirmation_tag(&advanced));
+
+        // Direct derivation from the documented primitives:
+        // Expand(Extract(REKEY_SALT, prk), REKEY_CONFIRM_INFO, 32), sealed
+        // empty under the all-zero nonce with the next epoch as AAD.
+        let rekey_prk = super::extract(super::REKEY_SALT, client_chain.prk.as_slice());
+        let confirm_key = expand(&rekey_prk, REKEY_CONFIRM_INFO, KEY_BYTES).expect("derives");
+        let sealed = AeadChacha20Poly1305::seal(
+            &confirm_key,
+            &[0u8; 12],
+            &(client_chain.epoch() + 1).to_be_bytes(),
+            &[],
+        )
+        .expect("fixed key and nonce lengths; an empty plaintext cannot overflow");
+        let direct: [u8; CONFIRM_TAG_BYTES] = sealed
+            .as_slice()
+            .try_into()
+            .expect("an empty plaintext seals to exactly one 16-byte tag");
+        assert_eq!(tag, direct);
+
+        // The info string is the documented constant.
+        assert_eq!(REKEY_CONFIRM_INFO, b"StarsVPN v1 rekey confirm");
+    }
+
+    #[test]
+    fn rekey_confirm_accepts_next_epoch_and_rejects_the_rest() {
+        let fx = Fixture::new();
+        let (setup, initiator) = fx.start(&params(1));
+        let (ack, mut sender) = fx.respond(&setup).expect("node responds");
+        let (mut recv, _) = complete(initiator, &ack).expect("client completes");
+        assert_eq!(sender, recv);
+        let n = recv.epoch();
+
+        // The sender confirms the next epoch before ratcheting into it.
+        let tag = rekey_confirmation_tag(&sender);
+        sender.advance();
+
+        // The receiver accepts exactly the next epoch, and verification
+        // leaves its chain untouched: it advances only after the Ok.
+        let untouched = recv.clone();
+        assert_eq!(rekey_confirm(&recv, n + 1, &tag), Ok(()));
+        assert_eq!(recv, untouched);
+        recv.advance();
+
+        // Replaying the same tag for a later epoch is refused.
+        assert_eq!(
+            rekey_confirm(&recv, n + 2, &tag),
+            Err(HandshakeError::ConfirmationFailed)
+        );
+        // An epoch that is not the receiver's next one (here: the current
+        // epoch) is refused before any comparison.
+        assert_eq!(
+            rekey_confirm(&recv, n, &tag),
+            Err(HandshakeError::ConfirmationFailed)
+        );
+
+        // A single flipped tag byte fails the constant-time comparison.
+        let mut flipped = tag;
+        flipped[0] ^= 0x01;
+        assert_eq!(
+            rekey_confirm(&untouched, n + 1, &flipped),
+            Err(HandshakeError::ConfirmationFailed)
+        );
+
+        // A tag derived from a different chain prk is refused.
+        let other = HopKeyChain::new(Zeroizing::new([0x5a; 32]), untouched.hop_index());
+        let foreign = rekey_confirmation_tag(&other);
+        assert_ne!(foreign, tag);
+        assert_eq!(
+            rekey_confirm(&untouched, n + 1, &foreign),
+            Err(HandshakeError::ConfirmationFailed)
+        );
     }
 
     #[test]
