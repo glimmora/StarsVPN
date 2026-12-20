@@ -17,9 +17,11 @@ forge test    # runs the forge-std unit suites
 
 Toolchain: Foundry (stable). Compiler pin: `solc = "0.8.24"` in `foundry.toml`
 (every file carries `pragma solidity ^0.8.24`). Optimizer: on, 200 runs.
-Foundry has been exercised locally (`forge build` clean; `forge test` 51/51
-passing: 29 unit tests across the three suites, 8 invariant tests in
-`test/InvariantTests.t.sol`, and 14 fuzz tests in `test/FuzzTests.t.sol` at
+Foundry has been exercised locally (`forge build` clean; `forge test` 112/112
+passing: 90 unit tests across the seven suites — EscrowSettlement 9,
+ProviderRegistry 12, ProviderStaking 8, Vouchers 14, RewardsDistributor 19,
+Treasury 14, ERC1271Adapter 14 — plus 8 invariant tests in
+`test/InvariantTests.t.sol` and 14 fuzz tests in `test/FuzzTests.t.sol` at
 5,000 runs each) and CI re-verifies on every change with the stable toolchain.
 Campaign values live in `foundry.toml`; the nightly unseeded deep campaign is
 [.github/workflows/ci-fuzz-nightly.yml](../.github/workflows/ci-fuzz-nightly.yml).
@@ -99,19 +101,17 @@ is a bug to reconcile, not a silent fork. Deviations introduced by this skeleton
 
 | This code | Catalog candidate | Reason |
 |---|---|---|
-| `EscrowReleased(escrowId, batchId, amountWei)` | `EscrowClaimed(escrowId, settlementId, claimedAmount)` | Task-side canonical name for the settlement draw path; escrowId-first everywhere per the single-emitter rule |
-| `EscrowDisputed` / `EscrowHoldReleased` | `EscrowHoldPlaced` / `EscrowHoldReleased` | Placement renamed; release kept |
-| `EscrowPaidOut`, `EscrowUnclaimedReturned`, `EscrowActivated` | (unlisted) | Events required by the "event per state change" rule for bucket moves the catalog did not enumerate |
 | `UnbondInitiated(provider, eligibleAt)` | `UnbondRequested(provider, eligibleAt)` | Same semantics, task-side name |
 | `StakeLocked` also covers top-ups; `TierIncreased` kept | `TierIncreased` | Aligned |
 | `ProviderUpdated(provider, kind)` consolidates the per-field events | `RolesUpdated`, `EndpointCommitmentUpdated`, `CapacityUpdated`, `PricesPublished`, `GeoTagsUpdated`, `PayoutAddressChanged` | Skeleton consolidation with a typed `UpdateKind`; splitting them back out is mechanical |
 | `ProviderActivated` | (unlisted) | Required by the Registered → Active transition |
 | `VoucherAuthorized(sessionId, provider, nonce, amount)` | catalog says no per-voucher event exists | Fires ONLY inside settlement verification — once per settled claim (matching the catalog's own gas-discipline rule), never per incremental off-chain voucher |
-| `BatchSettled` kept; `BatchRejected` not implemented | `BatchRejected` | Rejection is atomic-by-revert in this skeleton (a rejected batch marks nothing), so no non-reverting rejection event exists yet |
+| `BatchRejected` not implemented | `BatchRejected` | Rejection is atomic-by-revert (`Settlement__*` errors; a rejected batch moves no funds and marks nothing); settlement.md and events.md now carry the NOT EMITTED IN THE SKELETON annotation |
 | `RewardsCredited` / `PoolSharesCredited` / `RewardsClaimed` | `SharesCredited` / `PoolSharesCredited` / `Claimed` | Task-side names; `PoolSharesCredited` matches the catalog |
 | `ParameterQueued` / `ParameterCanceled` / `ParameterChanged` | `ParameterQueued` / `ParameterCanceled` / `ParameterExecuted` | `ParameterChanged` is the task-side execution event; queue/cancel match |
 | `ContractPaused` / `ContractUnpaused` / `PauseLapsed` | `PauseSet` / `PauseLapsed` (+ treasury pair) | `PauseLapsed` matches; the set/clear pair is renamed; the treasury-scoped pair is folded into Treasury's own events |
 | `TreasuryDeposit` / `WithdrawalQueued` / `TreasuryWithdrawal` | `TreasuryCredited` / `SpendQueued` / `SpendExecuted` | Task-side names for the deposit/withdrawal flows |
+| Wiring/lifecycle family: `StakingWired`, `SettlementWired` (EscrowVault/Vouchers/RewardsDistributor), `RewardsDistributorWired`, `RewardsWired`, `AdapterWired`, `PoolWired`, the `Ownable2Step` transfer trio (`OwnershipTransferStarted`/`OwnershipTransferred`/`OwnershipTransferRejected`), `Paused`/`Unpaused` | (unlisted) | One-time administrative transitions (wiring setters, two-step ownership handover, owner-gated pause) the candidate catalog does not enumerate |
 
 ## Honest scope notes and known gaps
 
@@ -162,8 +162,12 @@ contracts/
 │   ├── StarsSystemHandler.sol # bounded action handler + ghost sums for the invariant runner
 │   ├── InvariantTests.t.sol  # 8 invariant_* tests (INV-1..INV-7 catalog)
 │   ├── FuzzTests.t.sol       # 14 stateless property tests (5,000 runs each)
+│   ├── ERC1271Adapter.t.sol  # unit suite (14)
+│   ├── EscrowSettlement.t.sol # unit suite (9)
 │   ├── ProviderRegistry.t.sol # unit suite (12)
 │   ├── ProviderStaking.t.sol  # unit suite (8)
-│   └── EscrowSettlement.t.sol # unit suite (9)
+│   ├── RewardsDistributor.t.sol # unit suite (19)
+│   ├── Treasury.t.sol        # unit suite (14)
+│   └── Vouchers.t.sol        # unit suite (14)
 └── script/               # Deploy.s.sol (design artifact; never executed)
 ```
