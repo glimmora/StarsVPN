@@ -59,6 +59,9 @@ setup is possible, mirroring Tor's circuit-extension pattern with KEM-appropriat
   the full reassembled message (chunk header fields candidate).
 - Data packets use the packet-format fixed header (version, circuit ID, replay tag) bound as
   AEAD associated data in every layer.
+- IMPLEMENTED (unaudited): the fixed envelope of this section is
+  `node/crates/stars-proto/src/envelope.rs`; the REKEY_SYNC body codec is
+  `node/crates/stars-proto/src/rekey.rs`.
 
 ### 4.3 Negotiation message set (version exchange, suite selection, circuit setup)
 
@@ -67,7 +70,7 @@ setup is possible, mirroring Tor's circuit-extension pattern with KEM-appropriat
 | `CLIENT_HELLO` | client → node (per hop; hops 2–3 relayed under the forming circuit) | protocol versions offered; suite lists per context (KEM, AEAD, signature); ephemeral X25519 public key; ML-KEM-768 ciphertext encapsulated to the node's directory-published KEM key; client nonce; circuit nonce; hop role/index; the §4.5 session authorization binding |
 | `NODE_HELLO` | node → client (per hop; also the signed hop ack) | selected version + suite; node ephemeral X25519 public key; node nonce; **ML-DSA-65 signature over the transcript so far**; capacity/eligibility confirmation |
 | `HEARTBEAT` | bidirectional (client↔entry; adjacent-hop liveness) | AEAD-protected monotonic counter (§4.6) |
-| `REKEY_SYNC` | bidirectional | epoch confirmation; no mid-circuit renegotiation in v1 — rekey derives from the handshake chain ([../architecture/data-plane.md](../architecture/data-plane.md) §4.3) |
+| `REKEY_SYNC` | bidirectional | epoch confirmation; no mid-circuit renegotiation in v1 — rekey derives from the handshake chain ([../architecture/data-plane.md](../architecture/data-plane.md) §4.3); epoch + 16-byte confirmation tag (codec: `stars-proto::rekey`; confirmation: `stars_crypto::hybrid::rekey_confirmation_tag`/`rekey_confirm` — IMPLEMENTED, unaudited) |
 | `TEARDOWN` | either direction | reason code from the registry |
 | `ERROR` | node → client | registry code; ML-DSA-65 signed; no diagnostics beyond public fields (§4.7) |
 
@@ -218,7 +221,9 @@ and teardown/erasure verification ([../testing/vpn-testing.md](../testing/vpn-te
 
 **PROPOSED** — this specification is design-canonical for v1; no client or node implements it,
 and no wire bytes or golden vectors exist yet (Phase 12 / milestone M4,
-[../ROADMAP.md](../ROADMAP.md)).
+[../ROADMAP.md](../ROADMAP.md)). At the codec level only, the envelope framing and the
+REKEY_SYNC epoch-confirmation message are implemented (unaudited) in the node workspace; golden
+vectors and the cross-platform matrix do not exist yet.
 
 ## 10. Related documents
 
