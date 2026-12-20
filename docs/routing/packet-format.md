@@ -128,8 +128,11 @@ measurement before HIGH_ANONYMITY pricing; cross-implementation interoperability
 
 ## 9. Implementation status
 
-**PROPOSED** — v1 format designed; **all sizes candidate pending implementation**; no wire code,
-conformance test, or benchmark exists.
+**IMPLEMENTED (unaudited)** — the v1 format is coded: fixed header in
+`node/crates/stars-wire/src/lib.rs`, hop hints and per-layer fields in
+`node/crates/stars-wire/src/onion.rs`, and nested AEAD sealing/peeling in
+`node/crates/stars-crypto/src/onion.rs`. **All sizes remain candidate** pending the
+interoperability freeze; no cross-implementation conformance test or benchmark exists.
 
 ## 10. Related documents
 

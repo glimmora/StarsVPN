@@ -127,9 +127,11 @@ bandwidth-overhead measurement of padding buckets before HIGH_ANONYMITY pricing 
 
 ## Implementation status
 
-**PROPOSED** for the Sphinx-inspired header/replay discipline (canonical for v0.1.0).
-**RESEARCH REQUIRED** for Outfox-style adaptive routing and for fixed-size packet evaluation.
-No implementation or benchmarks exist.
+The Sphinx-inspired header/replay discipline (canonical for v0.1.0) is IMPLEMENTED (unaudited):
+the fixed header in `node/crates/stars-wire/src/lib.rs`, hop hints and per-layer fields in
+`node/crates/stars-wire/src/onion.rs`, and layered peeling with a separate return-direction key
+set in `node/crates/stars-crypto/src/onion.rs`. **RESEARCH REQUIRED** for Outfox-style adaptive
+routing and for fixed-size packet evaluation. No benchmarks exist; all widths remain candidate.
 
 ## References
 

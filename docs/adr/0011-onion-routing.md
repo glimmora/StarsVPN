@@ -140,8 +140,11 @@ exhaustion handling; cross-platform interoperability (master spec Part VI §9.5)
 
 ## Implementation status
 
-**PROPOSED** — architecture decided and canonical for v0.1.0; no implementation, no benchmarks,
-no audit. Rekey interval and replay-window size are candidate parameters pending tests.
+Decision accepted and canonical for v0.1.0. Circuit-setup hybrid handshake and per-hop key
+derivation are IMPLEMENTED (unaudited) in `node/crates/stars-crypto/src/hybrid.rs`, and the
+per-packet onion sealing/peeling in `node/crates/stars-crypto/src/onion.rs` (layer framing:
+`node/crates/stars-wire/src/onion.rs`); the forwarding loop, periodic rekeying, benchmarks, and
+audit do not exist. Rekey interval and replay-window size are candidate parameters pending tests.
 
 ## References
 

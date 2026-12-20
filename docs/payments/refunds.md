@@ -71,7 +71,8 @@ The client recomputes, from its own records — no provider or explorer data req
 1. expected claim per provider = its own final voucher (the ceiling it signed);
 2. compare against the on-chain per-session claim marks and the `BatchSettled` events
    ([provider-settlement.md](provider-settlement.md) §4.2);
-3. recompute `locked − settled − held` and compare with the executed refund event;
+3. recompute `locked − settled − held` and compare with the executed
+   `EscrowRefunded(escrowId, client, amountWei)` event emitted by `EscrowVault.refund()`;
 4. if the refund is short, file a dispute within the window with the local voucher/receipt
    evidence ([disputes.md](disputes.md)).
 
@@ -102,8 +103,9 @@ window durations ([../contracts/governance.md](../contracts/governance.md)).
 ## 6. Security assumptions
 
 The refund path needs no authorization beyond the lock record; state updates precede value
-transfer (checks-effects-interactions); per-escrow conservation (`locked == settled + refunded +
-held`) holds through every refund; the timeout cannot be extended by provider inaction.
+transfer (checks-effects-interactions); per-escrow conservation
+(`locked == claimed + refunded + held + remaining`) holds through every refund; the timeout
+cannot be extended by provider inaction.
 
 ## 7. Limitations
 

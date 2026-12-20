@@ -70,12 +70,12 @@ of error codes — no per-platform forks.
 - **Fail closed, always.** Unknown protocol version, unknown suite identifier, or a peer offering
   only suites below the policy floor → the connection or artifact is rejected; the implementation
   never guesses a downgrade.
-- Error semantics (candidate, exact numeric codes defined in the shared error registry of
-  [../clients/client-protocol.md](../clients/client-protocol.md) and
-  [../api/errors.md](../api/errors.md)): `HANDSHAKE_VERSION_UNSUPPORTED` (peer version unknown),
-  `SUITE_UNSUPPORTED` (suite identifier unknown), `POLICY_FLOOR_REFUSED` (only below-floor suites
-  offered; PQ-required clients refuse silently — no user-facing accept-risk path), and
-  `ARTIFACT_VERSION_UNSUPPORTED` (manifest/config/release version unknown).
+- Error semantics (exact numeric codes defined in the shared error registry of
+  [../api/errors.md](../api/errors.md) §4.2 — the only numeric source):
+  `HANDSHAKE_VERSION_UNSUPPORTED` (peer version unknown), `SUITE_UNSUPPORTED` (suite identifier
+  unknown), `POLICY_FLOOR_REFUSED` (only below-floor suites offered; PQ-required clients refuse
+  silently — no user-facing accept-risk path), and `ARTIFACT_VERSION_UNSUPPORTED`
+  (manifest/config/release version unknown).
 - Distinguish, for operators: mismatch diagnostics must not leak as distinct wire responses that
   fingerprint old clients beyond the version fields that are public by design (ADR-0018 privacy
   note).
@@ -108,14 +108,15 @@ fingerprinting during migration windows is an accepted, documented residual (ADR
 ## 8. Test requirements
 
 Unknown-version and unknown-suite rejection across every context; mismatch error emission with
-candidate codes; SOFT-DEPRECATED/REJECTED lifecycle behavior; mixed-hop version refusal;
+the canonical registry codes; SOFT-DEPRECATED/REJECTED lifecycle behavior; mixed-hop version refusal;
 transcript-bound negotiation (strip-a-component vectors); 4-client × node interoperability matrix
 per release ([../testing/vpn-testing.md](../testing/vpn-testing.md)).
 
 ## 9. Implementation status
 
 **PROPOSED** — versioning design canonical for v0.1.0; v1 is design-only (no code, no wire
-artifacts, no benchmarks). Error-code names above are candidates pending the shared error registry.
+artifacts, no benchmarks). The error-code names above are defined by the shared error registry
+([../api/errors.md](../api/errors.md) §4.2).
 
 ## 10. Related documents
 

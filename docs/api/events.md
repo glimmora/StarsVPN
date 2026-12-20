@@ -66,12 +66,14 @@ below is the maximum public resolution — anything finer is off-chain by design
 
 | Event | Parameters | Semantics |
 |---|---|---|
-| `EscrowLocked` | escrowId, client, circuitHash, amount, quoteHash | session funding; circuit binding |
+| `EscrowLocked` | escrowId, client, circuitHash, amountWei, quoteHash | session funding; circuit binding |
 | `EscrowActivated` | escrowId | circuit started |
-| `EscrowClaimed` | escrowId, settlementId, claimedAmount | emitted by the settlement draw path |
-| `EscrowRefunded` | escrowId, amount | permissionless refund of the remainder |
-| `EscrowHoldPlaced` | escrowId, slice, disputeId | frozen slice pending dispute |
-| `EscrowHoldReleased` | escrowId, slice, ruling | ruling applied |
+| `EscrowReleased` | escrowId, batchId, amountWei | claim booked to settlement; STV stays in escrow across the dispute window |
+| `EscrowPaidOut` | escrowId, distributor, amountWei | booked claim paid out to the rewards distributor at batch finalization |
+| `EscrowUnclaimedReturned` | escrowId, batchId, amountWei | claim's unrouted slice returned to the refundable remainder |
+| `EscrowRefunded` | escrowId, client, amountWei | permissionless refund of the remainder; client indexed so wallets filter by own address (§4.11) |
+| `EscrowDisputed` | escrowId, disputeRef, amountWei | slice frozen pending dispute |
+| `EscrowHoldReleased` | escrowId, disputeRef, amountWei | hold released back to the refundable remainder |
 
 ### 4.5 Vouchers — [micropayments.md §4.7](../contracts/micropayments.md)
 
@@ -91,7 +93,7 @@ is deliberately no per-session "voucher authorized" event (see §4.10).
 | `BatchSettled` | batchId, provider/treasury/validator/security/ecosystem wei, parameterVersion | credit-only booking of the split |
 | `SessionSettled` | sessionId, provider, role, claimedWei | per-session claim mark |
 | `BatchFinalized` | batchId, STV moved to distributor | window closed; payouts claimable |
-| `EscrowRefunded` | sessionId, client, amountWei | refund execution (cross-listed in §4.4 — see §4.10) |
+| `EscrowRefunded` | escrowId, client, amountWei | refund execution — cross-listing of the EscrowVault event (§4.4); Settlement emits no refund event of its own |
 
 ### 4.7 RewardsDistributor — [rewards.md §4.6](../contracts/rewards.md)
 
@@ -131,12 +133,10 @@ proof-system identifier, verifier address, and activation block.
 - **Pausing** is `PauseSet`/`PauseLapsed` (plus the treasury-scoped pair) — there is no bare
   "Paused" event in the corpus.
 - **Rewards payouts** are `Claimed` — there is no "RewardsClaimed" event.
-- **`EscrowRefunded` appears in two sibling catalogs** with different parameter lists
-  ([escrow.md §4.7](../contracts/escrow.md): `escrowId, amount`;
-  [settlement.md §4.8](../contracts/settlement.md): `sessionId, client, amountWei`). Open
-  question; candidate resolution: `EscrowVault` is the single emitter with the unified signature
-  `(escrowId, client, amountWei)`, and Settlement's row is a cross-listing of the same execution.
-  To be fixed at implementation review.
+- **EscrowRefunded has one emitter and one signature (resolved).** EscrowVault is the single
+  emitter (EscrowVault.refund()), signature (escrowId, client, amountWei) with escrowId and client
+  indexed; [settlement.md §4.8](../contracts/settlement.md) cross-lists the same execution and
+  Settlement emits no refund event. Authoritative ABI: contracts/src/payments/EscrowVault.sol.
 - **Disputes and the ERC-1271 adapter have no fixed catalog yet.** Dispute procedure events
   (candidate names: `DisputeFiled`, `DisputeBondPosted`, `DisputeResolved`, `DisputeAppealed`) and
   the adapter's authorization-provenance event (candidate: `SignatureAuthorized(account,

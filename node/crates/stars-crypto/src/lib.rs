@@ -30,6 +30,16 @@
 
 use serde::{Deserialize, Serialize};
 
+// Implementations of the seams below: maintained-crate wrappers, the
+// agility registry (ADR-0018), the per-hop hybrid handshake (ADR-0011) and
+// the AEAD onion data plane. Each is documented as IMPLEMENTED (unaudited).
+pub mod aead_chacha;
+pub mod hybrid;
+pub mod kdf_hkdf;
+pub mod mlkem;
+pub mod onion;
+pub mod registry;
+
 /// Metadata header record for a key file stored under the node's `keys_dir`.
 ///
 /// This is the only serialized type in this crate in the skeleton: key files
@@ -307,7 +317,7 @@ pub mod aead {
     pub const TAG_BYTES: usize = 16;
 
     /// Failures an AEAD implementation reports. An authentication failure
-    /// surfaces on the wire as `AEAD_AUTH_FAILED` (candidate 0x0206,
+    /// surfaces on the wire as `AEAD_AUTH_FAILED` (canonical 1025,
     /// docs/clients/client-protocol.md §4.7).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum AeadError {
@@ -417,12 +427,19 @@ pub mod kdf {
     pub enum KdfError {
         /// A zero-length output was requested; keys must be non-empty.
         EmptyOutputRequested,
+        /// The requested output exceeds the construction's expand limit
+        /// (255 x HashLen for HKDF, RFC 5869 §2.3). Refusing beats silently
+        /// truncating key material.
+        OutputTooLong,
     }
 
     impl std::fmt::Display for KdfError {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match self {
                 KdfError::EmptyOutputRequested => write!(f, "zero-length KDF output requested"),
+                KdfError::OutputTooLong => {
+                    write!(f, "KDF output length exceeds the expand limit")
+                }
             }
         }
     }

@@ -31,9 +31,9 @@ edition = "2021"
 license = "MIT"
 repository = "https://github.com/glimmora/StarsVPN"
 
-# Shared dependency versions. The skeleton intentionally restricts itself to
-# three extremely stable crates; every additional dependency is reviewed
-# against the security rules in SPEC-CANON.md §5 and §10.
+# Shared dependency versions. Every additional dependency is reviewed against
+# the security rules in SPEC-CANON.md §5 and §10: cryptography comes from
+# maintained, reviewed crates only (never hand-rolled PQC).
 [workspace.dependencies]
 # serde: serialization for control-plane messages (stars-proto) and key-metadata
 # records (stars-crypto). Stable since 2017; no build-time surprises.
@@ -44,6 +44,27 @@ serde_derive = "1"
 # toml: parsing of node configuration files (config.example.toml format).
 # The from_str/to_str API used here is stable across the 0.8 line.
 toml = "1.2"
+# --- Cryptography stack (M3: hybrid handshake + onion data plane) ------------
+# ml-kem: FIPS 203 ML-KEM-768 (post-quantum KEM, ADR-0011). The `getrandom`
+# feature supplies OS randomness for keygen/encapsulation; `zeroize` erases
+# secret material on drop.
+ml-kem = { version = "0.3", features = ["getrandom", "zeroize"] }
+# x25519-dalek: X25519 ephemeral Diffie-Hellman (RFC 7748) for the classical
+# half of the hybrid handshake; `getrandom` enables OS-seeded keygen.
+x25519-dalek = { version = "3", features = ["getrandom"] }
+# chacha20poly1305: AEAD for per-hop packet protection (RFC 8439).
+chacha20poly1305 = "0.11"
+# hkdf: HKDF-SHA-256 (RFC 5869) for the handshake combiner and key schedule.
+hkdf = "0.13"
+# sha2: SHA-256 for transcript hashing and HKDF.
+sha2 = "0.11"
+# zeroize: best-effort erasure of secret buffers.
+zeroize = "1"
+# rand_core: CryptoRng/UnwrapErr traits for RNG plumbing (tests inject a
+# deterministic RngCore; production uses getrandom::SysRng).
+rand_core = "0.10"
+# getrandom: OS randomness source (SysRng) for production key generation.
+getrandom = "0.4"
 
 [profile.release]
 # Sane defaults for a long-running node binary: full optimization, thin LTO
@@ -54,3 +75,8 @@ toml = "1.2"
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+[profile.release.package.stars-crypto]
+# The handshake and onion paths are the node's hot path; give the crypto crate
+# full inlining visibility. Unmeasured default until benchmarks exist (M3).
+opt-level = 3

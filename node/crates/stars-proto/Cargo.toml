@@ -20,3 +20,7 @@ repository.workspace = true
 serde = { workspace = true }
 # Derive macros for Serialize/Deserialize on the message types.
 serde_derive = { workspace = true }
+# stars-crypto: the per-hop handshake messages carry ML-KEM-768 ciphertexts
+# and X25519 public keys, and negotiation maps crypto-layer failures onto the
+# shared error registry (HandshakeError -> Error).
+stars-crypto = { path = "../stars-crypto" }

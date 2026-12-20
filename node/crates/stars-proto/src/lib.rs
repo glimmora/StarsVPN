@@ -28,10 +28,9 @@
 //!   `stars_crypto::sig`.
 //!
 //! Error codes here follow docs/api/errors.md §4.2 (1000–1999,
-//! client protocol / control plane). Note an open reconciliation item:
-//! docs/clients/client-protocol.md §4.7 lists a parallel candidate layout
-//! with hex-style codes; both documents label their numbers candidate, and
-//! the freeze must pick one numbering (open question per §7 of both).
+//! client protocol / control plane). The registry is frozen: the decimal
+//! codes of docs/api/errors.md §4.2 are the single numeric source, and the
+//! hex-style `0x0NNN` candidate codes are retired.
 
 // The derive macros come from the dedicated serde_derive crate (see
 // Cargo.toml); the Deserialize/Deserializer *traits* come from serde. The
@@ -39,6 +38,12 @@
 // type), which is the standard split-crate setup.
 use serde::Deserializer;
 use serde_derive::{Deserialize, Serialize};
+
+// M3 wire modules (implemented, unaudited): the canonical binary control-plane
+// envelope and the per-hop handshake messages. Kept as separate files so the
+// exact transcript bytes live next to their codec.
+pub mod envelope;
+pub mod hop_setup;
 
 /// v1 control-plane (handshake) protocol version. Distinct in meaning from
 /// `stars_wire::PROTOCOL_VERSION` (the data-plane packet version), per the
@@ -97,6 +102,39 @@ pub enum Error {
     SessionNotFound,
     /// 1019 — claim or budget exceeds the session escrow cap.
     EscrowInsufficient,
+    /// 1020 — message failed to parse (malformed body or field encoding).
+    MessageMalformed,
+    /// 1021 — envelope framing or chunking violation.
+    FramingError,
+    /// 1022 — selected node unreachable at the transport level.
+    NodeUnreachable,
+    /// 1023 — circuit setup exceeded its deadline.
+    CircuitSetupTimeout,
+    /// 1024 — node refused the circuit setup.
+    CircuitSetupRefused,
+    /// 1025 — AEAD authentication failed on a protected record.
+    AeadAuthFailed,
+    /// 1026 — rekey handshake failed.
+    RekeyFailed,
+    /// 1027 — heartbeats missed beyond the timeout window.
+    HeartbeatTimeout,
+    /// 1028 — circuit lifetime elapsed; teardown and rebuild.
+    CircuitExpired,
+    /// 1029 — node not eligible for selection (registry/policy).
+    NodeNotEligible,
+    /// 1030 — session authorization rejected (quote-hash + escrow-id
+    /// binding mismatch).
+    SessionAuthRejected,
+    /// 1031 — escrow id unknown to the node.
+    EscrowIdUnknown,
+    /// 1032 — session escrow budget exhausted mid-session.
+    EscrowExhausted,
+    /// 1033 — on-chain escrow lock operation failed.
+    EscrowLockFailed,
+    /// 1034 — quote does not match the transcript-bound quote hash.
+    QuoteMismatch,
+    /// 1035 — settlement voucher rejected as invalid.
+    VoucherInvalid,
 }
 
 impl Error {
@@ -118,6 +156,22 @@ impl Error {
             Error::SignatureInvalid => 1017,
             Error::SessionNotFound => 1018,
             Error::EscrowInsufficient => 1019,
+            Error::MessageMalformed => 1020,
+            Error::FramingError => 1021,
+            Error::NodeUnreachable => 1022,
+            Error::CircuitSetupTimeout => 1023,
+            Error::CircuitSetupRefused => 1024,
+            Error::AeadAuthFailed => 1025,
+            Error::RekeyFailed => 1026,
+            Error::HeartbeatTimeout => 1027,
+            Error::CircuitExpired => 1028,
+            Error::NodeNotEligible => 1029,
+            Error::SessionAuthRejected => 1030,
+            Error::EscrowIdUnknown => 1031,
+            Error::EscrowExhausted => 1032,
+            Error::EscrowLockFailed => 1033,
+            Error::QuoteMismatch => 1034,
+            Error::VoucherInvalid => 1035,
         }
     }
 
@@ -139,6 +193,22 @@ impl Error {
             Error::SignatureInvalid => "SIGNATURE_INVALID",
             Error::SessionNotFound => "SESSION_NOT_FOUND",
             Error::EscrowInsufficient => "ESCROW_INSUFFICIENT",
+            Error::MessageMalformed => "MESSAGE_MALFORMED",
+            Error::FramingError => "FRAMING_ERROR",
+            Error::NodeUnreachable => "NODE_UNREACHABLE",
+            Error::CircuitSetupTimeout => "CIRCUIT_SETUP_TIMEOUT",
+            Error::CircuitSetupRefused => "CIRCUIT_SETUP_REFUSED",
+            Error::AeadAuthFailed => "AEAD_AUTH_FAILED",
+            Error::RekeyFailed => "REKEY_FAILED",
+            Error::HeartbeatTimeout => "HEARTBEAT_TIMEOUT",
+            Error::CircuitExpired => "CIRCUIT_EXPIRED",
+            Error::NodeNotEligible => "NODE_NOT_ELIGIBLE",
+            Error::SessionAuthRejected => "SESSION_AUTH_REJECTED",
+            Error::EscrowIdUnknown => "ESCROW_ID_UNKNOWN",
+            Error::EscrowExhausted => "ESCROW_EXHAUSTED",
+            Error::EscrowLockFailed => "ESCROW_LOCK_FAILED",
+            Error::QuoteMismatch => "QUOTE_MISMATCH",
+            Error::VoucherInvalid => "VOUCHER_INVALID",
         }
     }
 
@@ -162,6 +232,22 @@ impl Error {
             1017 => Some(Error::SignatureInvalid),
             1018 => Some(Error::SessionNotFound),
             1019 => Some(Error::EscrowInsufficient),
+            1020 => Some(Error::MessageMalformed),
+            1021 => Some(Error::FramingError),
+            1022 => Some(Error::NodeUnreachable),
+            1023 => Some(Error::CircuitSetupTimeout),
+            1024 => Some(Error::CircuitSetupRefused),
+            1025 => Some(Error::AeadAuthFailed),
+            1026 => Some(Error::RekeyFailed),
+            1027 => Some(Error::HeartbeatTimeout),
+            1028 => Some(Error::CircuitExpired),
+            1029 => Some(Error::NodeNotEligible),
+            1030 => Some(Error::SessionAuthRejected),
+            1031 => Some(Error::EscrowIdUnknown),
+            1032 => Some(Error::EscrowExhausted),
+            1033 => Some(Error::EscrowLockFailed),
+            1034 => Some(Error::QuoteMismatch),
+            1035 => Some(Error::VoucherInvalid),
             _ => None,
         }
     }
@@ -379,7 +465,7 @@ mod tests {
     #[test]
     fn registry_codes_match_errors_md() {
         // Candidate numbers from docs/api/errors.md §4.2 (1000–1999 range).
-        let expected: [(Error, u16, &str); 15] = [
+        let expected: [(Error, u16, &str); 31] = [
             (
                 Error::HandshakeVersionUnsupported,
                 1001,
@@ -407,6 +493,22 @@ mod tests {
             (Error::SignatureInvalid, 1017, "SIGNATURE_INVALID"),
             (Error::SessionNotFound, 1018, "SESSION_NOT_FOUND"),
             (Error::EscrowInsufficient, 1019, "ESCROW_INSUFFICIENT"),
+            (Error::MessageMalformed, 1020, "MESSAGE_MALFORMED"),
+            (Error::FramingError, 1021, "FRAMING_ERROR"),
+            (Error::NodeUnreachable, 1022, "NODE_UNREACHABLE"),
+            (Error::CircuitSetupTimeout, 1023, "CIRCUIT_SETUP_TIMEOUT"),
+            (Error::CircuitSetupRefused, 1024, "CIRCUIT_SETUP_REFUSED"),
+            (Error::AeadAuthFailed, 1025, "AEAD_AUTH_FAILED"),
+            (Error::RekeyFailed, 1026, "REKEY_FAILED"),
+            (Error::HeartbeatTimeout, 1027, "HEARTBEAT_TIMEOUT"),
+            (Error::CircuitExpired, 1028, "CIRCUIT_EXPIRED"),
+            (Error::NodeNotEligible, 1029, "NODE_NOT_ELIGIBLE"),
+            (Error::SessionAuthRejected, 1030, "SESSION_AUTH_REJECTED"),
+            (Error::EscrowIdUnknown, 1031, "ESCROW_ID_UNKNOWN"),
+            (Error::EscrowExhausted, 1032, "ESCROW_EXHAUSTED"),
+            (Error::EscrowLockFailed, 1033, "ESCROW_LOCK_FAILED"),
+            (Error::QuoteMismatch, 1034, "QUOTE_MISMATCH"),
+            (Error::VoucherInvalid, 1035, "VOUCHER_INVALID"),
         ];
         for (variant, code, name) in expected {
             assert_eq!(variant.code(), code, "code mismatch for {name}");
@@ -435,6 +537,22 @@ mod tests {
             Error::SignatureInvalid,
             Error::SessionNotFound,
             Error::EscrowInsufficient,
+            Error::MessageMalformed,
+            Error::FramingError,
+            Error::NodeUnreachable,
+            Error::CircuitSetupTimeout,
+            Error::CircuitSetupRefused,
+            Error::AeadAuthFailed,
+            Error::RekeyFailed,
+            Error::HeartbeatTimeout,
+            Error::CircuitExpired,
+            Error::NodeNotEligible,
+            Error::SessionAuthRejected,
+            Error::EscrowIdUnknown,
+            Error::EscrowExhausted,
+            Error::EscrowLockFailed,
+            Error::QuoteMismatch,
+            Error::VoucherInvalid,
         ];
         for (index, left) in all.iter().enumerate() {
             for right in &all[index + 1..] {
@@ -450,7 +568,7 @@ mod tests {
         // from_code returns None and the caller keeps the raw value.
         assert_eq!(Error::from_code(0), None);
         assert_eq!(Error::from_code(1000), None);
-        assert_eq!(Error::from_code(1020), None);
+        assert_eq!(Error::from_code(1006), None);
         assert_eq!(Error::from_code(u16::MAX), None);
     }
 

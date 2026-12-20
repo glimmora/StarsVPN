@@ -144,9 +144,11 @@ non-PQ system labeled post-quantum.
 
 ## Implementation status
 
-**PROPOSED** — registry design canonical for v0.1.0; no policy-engine code exists; the Quill
-precompile remains an UPSTREAM DEPENDENCY. Registry v1 table above is candidate until encoded
-and test-enforced.
+Registry design canonical for v0.1.0. The v1 suite identifiers are encoded and the handshake's
+fail-closed version/suite checks are IMPLEMENTED (unaudited) in
+`node/crates/stars-crypto/src/registry.rs` and `node/crates/stars-crypto/src/hybrid.rs`; the
+per-context policy engine (floors, deprecation states) does not exist, and the Quill precompile
+remains an UPSTREAM DEPENDENCY. Registry v1 table above is candidate until fully test-enforced.
 
 ## References
 

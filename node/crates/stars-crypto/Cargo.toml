@@ -1,12 +1,11 @@
 [package]
-# stars-crypto — post-quantum suite wrappers for the StarsVPN node.
+# stars-crypto — cryptographic suite wrappers for the StarsVPN node.
 #
-# Status: PROPOSED (seam definitions only). The actual PQ primitives
-# (ML-KEM-768, ML-DSA-65, ChaCha20-Poly1305, HKDF-SHA-256, X25519) integrate
-# in milestone M3 from maintained, audited crates (SPEC-CANON.md §5:
-# "All algorithms come from maintained, reviewed libraries. Never implement
-# PQC from scratch."). This crate therefore declares NO cryptography
-# dependencies yet — the traits below are the seams M3 fills.
+# Status: IMPLEMENTED (unaudited) — ML-KEM-768 (FIPS 203), X25519 (RFC 7748),
+# ChaCha20-Poly1305 (RFC 8439) and HKDF-SHA-256 (RFC 5869) integrate from
+# maintained crates (SPEC-CANON.md §5: "All algorithms come from maintained,
+# reviewed libraries. Never implement PQC from scratch."). The ML-DSA-65
+# signature scheme remains a seam (no crate integrated yet).
 name = "stars-crypto"
 version.workspace = true
 edition.workspace = true
@@ -18,3 +17,17 @@ repository.workspace = true
 # suite identifiers and creation metadata — see docs/cryptography/key-management.md).
 # The derive feature supplies Serialize/Deserialize without any extra crate.
 serde = { workspace = true, features = ["derive"] }
+# Cryptography stack (see node/Cargo.toml [workspace.dependencies] for the
+# review rationale per crate). All versions are workspace-pinned.
+ml-kem = { workspace = true }
+x25519-dalek = { workspace = true }
+chacha20poly1305 = { workspace = true }
+hkdf = { workspace = true }
+sha2 = { workspace = true }
+zeroize = { workspace = true }
+rand_core = { workspace = true }
+getrandom = { workspace = true }
+# stars-wire: the onion layer construction binds the per-hop packet header as
+# AAD, so stars-crypto consumes the header codec (wire stays dependency-free;
+# DAG: wire <- crypto <- proto <- node).
+stars-wire = { path = "../stars-wire" }

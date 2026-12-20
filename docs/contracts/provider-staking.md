@@ -76,8 +76,10 @@ floor to be met ([provider-registry.md](provider-registry.md) §4.2).
   slash is executed by `slash(provider, amount, disputeRef)` callable only by the Disputes
   contract, referencing objective evidence (signed receipt contradiction, escrow-cap breach,
   verified misrouting, duplicate claims) that survived the **appeal window**.
-- Allegation-only or uptime-only slash attempts revert (`Staking__NotEvidenceBased`); this is a
-  code-level guarantee, not a policy promise.
+- Allegation-only or uptime-only slash attempts will revert once the slash entry point exists
+  (design intent — no slashing entry point is implemented today, so there is no
+  `Staking__NotEvidenceBased` Solidity error in `contracts/src`; see
+  [../api/errors.md](../api/errors.md) code `3004 RESERVED`).
 - Slashed STV routes per the dispute ruling (candidate: to the security-reserve pool; burned
   amounts are accounted as burn candidates under
   [../blockchain/native-stv.md](../blockchain/native-stv.md) §4.4) — decided by governance before

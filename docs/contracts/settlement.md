@@ -99,7 +99,7 @@ tests and recorded before deployment ([../blockchain/gas-and-fees.md](../blockch
 | `BatchSettled` | `batchId`, provider/treasury/validator/security/ecosystem wei, parameter version | credit booking |
 | `SessionSettled` | `sessionId`, provider, role, claimed wei | per-session claim mark |
 | `BatchFinalized` | `batchId`, STV moved to distributor | window closed; payout claimable |
-| `EscrowRefunded` | `sessionId`, client, amount wei | refund execution |
+| `EscrowRefunded` | `escrowId`, client, amountWei | refund execution — cross-listing only: emitted by `EscrowVault.refund()` ([escrow.md §4.7](escrow.md)); Settlement emits no refund event |
 
 ### 4.9 Conservation invariants
 

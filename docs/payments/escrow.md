@@ -70,11 +70,13 @@ money the whole time.
 
 ### 4.4 Conservation invariants
 
-Per escrow: `locked == settled + refunded + held`. Globally: `Σ locked == Σ settled + Σ refunded +
-Σ held` at every block. Transitions move exactly one bucket (state-machine construction), are
-`nonReentrant` with checks-effects-interactions discipline, and are enforced as Foundry invariant
-tests ([../contracts/escrow.md](../contracts/escrow.md) §4.5, §8). The escrow can only move STV —
-it can never create it.
+Per escrow: `locked == claimed + refunded + held + remaining` (remaining = still refundable;
+claimed splits into booked vs paid-out). Globally:
+`Σ locked == Σ claimed + Σ refunded + Σ held + Σ remaining` at every block. Transitions move
+exactly one bucket (state-machine construction), are `nonReentrant` with
+checks-effects-interactions discipline, and are enforced as Foundry invariant tests
+([../contracts/escrow.md](../contracts/escrow.md) §4.5, §8). The escrow can only move STV — it
+can never create it.
 
 ### 4.5 Why escrow (not payment channels, not custodial billing)
 

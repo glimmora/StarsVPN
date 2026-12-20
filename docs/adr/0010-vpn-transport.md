@@ -155,5 +155,8 @@ with middlebox simulation.
 
 ## Implementation status
 
-PROPOSED — decision accepted and canonical for v0.1.0 as the v1 transport design; no node or
-client transport code exists, and no interoperability or performance tests have been run.
+Decision accepted and canonical for v0.1.0 as the v1 transport design. The hybrid per-hop
+handshake is IMPLEMENTED (unaudited) in `node/crates/stars-crypto/src/hybrid.rs` and the nested
+symmetric onion layers in `node/crates/stars-crypto/src/onion.rs` (framing:
+`node/crates/stars-wire/src/onion.rs`); the UDP/TCP transport, the node and client listeners,
+and rekey timers do not exist, and no interoperability or performance tests have been run.

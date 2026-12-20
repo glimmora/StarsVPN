@@ -89,8 +89,10 @@ provider identity is separate from L1 validator identity (§4).
 
 No endpoint, service, or SDK exists in any environment; all URLs, quotas, and several names below
 are candidate values. The wire-level client protocol specification
-(`../clients/client-protocol.md`, planned) is not yet written, so message-level details are sketched
-at surface level only in [node-api.md](node-api.md) and [client-api.md](client-api.md).
+([../clients/client-protocol.md](../clients/client-protocol.md)) exists; its error-code section
+(§4.7) defers all numbering to the canonical registry in [errors.md](errors.md) §4.2, and
+message-level details beyond the registry are sketched at surface level in
+[node-api.md](node-api.md) and [client-api.md](client-api.md).
 
 ## 8. Test requirements
 

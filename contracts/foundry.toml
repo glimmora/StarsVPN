@@ -19,3 +19,24 @@ via_ir = true
 # scaffolding) and it is VENDORED at lib/forge-std (no git submodules, no
 # network access needed at build time). No OpenZeppelin, no other remappings;
 # all src/ contracts are self-contained.
+
+# Fuzz + invariant campaign configuration (docs/testing/fuzzing.md §4.3,
+# docs/testing/invariant-testing.md §4.2 — candidate values ratified here).
+# The PR gate runs the default profile; the nightly workflow selects the
+# `nightly` profile for the deep unseeded run. The seed stays OUT of this
+# file on purpose: the PR command line passes --fuzz-seed for determinism,
+# while nightly must remain unseeded.
+[fuzz]
+runs = 5000
+
+[invariant]
+runs = 200
+depth = 50
+fail_on_revert = false
+
+[profile.nightly.fuzz]
+runs = 50000
+
+[profile.nightly.invariant]
+runs = 50000
+depth = 500

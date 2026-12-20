@@ -1,0 +1,79 @@
+# Nightly deep fuzz + invariant campaign for the Foundry project under contracts/.
+#
+# Policy per docs/testing/fuzzing.md §4.4 (2) and
+# docs/testing/invariant-testing.md §4.2 (6): the PR gate stays on the default
+# profile (bounded, seeded, deterministic), while a scheduled nightly run
+# executes the deep unseeded campaign on main with the `nightly` Foundry
+# profile (fuzz runs = 50000, invariant runs = 50000 at depth = 500, see
+# contracts/foundry.toml). The run selects the profile via FOUNDRY_PROFILE and
+# deliberately passes NO fuzz seed: nightly must remain unseeded so each run
+# explores fresh inputs.
+#
+# Notes:
+# - Runs every night at 03:00 UTC (cron "0 3 * * *") and can also be started
+#   manually via workflow_dispatch.
+# - Concurrency never cancels an in-flight nightly run (cancel-in-progress is
+#   false): two overlapping campaigns must both complete and report.
+# - Failure artifacts (fuzz counterexamples under contracts/fuzzy, plus
+#   contracts/cache and contracts/out) are uploaded only when the campaign
+#   fails and are retained for 7 days.
+# - No secrets are required. The default GITHUB_TOKEN is sufficient and this
+#   workflow grants it only contents: read; the token is never echoed to logs.
+
+name: "CI · nightly fuzz"
+
+on:
+  schedule:
+    # Nightly at 03:00 UTC. GitHub Actions cron uses UTC.
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+# Least-privilege token for a public repository: read-only access to code.
+permissions:
+  contents: read
+
+# Nightly runs must not cancel each other: queued runs wait for the in-flight
+# campaign instead of superseding it.
+concurrency:
+  group: ci-fuzz-nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deep-fuzz:
+    # Deep unseeded fuzz + invariant campaign on the `nightly` profile.
+    name: nightly fuzz + invariant campaign
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # Installs the current stable Foundry release (forge, cast, anvil).
+      - name: Install Foundry toolchain
+        uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      # Deep campaign. FOUNDRY_PROFILE=nightly selects the deep profile from
+      # foundry.toml (runs = 50000, invariant depth = 500). No --fuzz-seed is
+      # passed on purpose: nightly must be unseeded. -vvv prints full failure
+      # traces (counterexample calls, reverts) for triage.
+      - name: Deep fuzz + invariant campaign (nightly profile)
+        run: FOUNDRY_PROFILE=nightly forge test -vvv
+
+      # Persist failure artifacts (counterexample files, fuzz cache, build
+      # output) for triage; kept 7 days, then deleted by GitHub.
+      - name: Upload fuzz failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-fuzz-failures-${{ github.run_id }}
+          path: |
+            contracts/fuzzy/**
+            contracts/cache/**
+            contracts/out/**
+          if-no-files-found: ignore
+          retention-days: 7

@@ -25,3 +25,6 @@ serde_derive = { workspace = true }
 stars-crypto = { path = "../stars-crypto" }
 stars-proto = { path = "../stars-proto" }
 stars-wire = { path = "../stars-wire" }
+# rand_core: CryptoRng/TryCryptoRng traits for the node identity key generation
+# (production RNG is getrandom::SysRng; tests inject a deterministic RNG).
+rand_core = { workspace = true }

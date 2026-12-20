@@ -120,8 +120,10 @@ interoperability; nonce/circuit-id uniqueness enforcement
 
 ## 9. Implementation status
 
-**PROPOSED** — construction canonical for v0.1.0 per SPEC-CANON §5; no implementation exists; the
-mandated external review of the composition has not occurred.
+**IMPLEMENTED (unaudited)** — the construction is canonical for v0.1.0 per SPEC-CANON §5 and is
+coded in `node/crates/stars-crypto/src/hybrid.rs` (byte-exact per-hop messages:
+`node/crates/stars-proto/src/hop_setup.rs`). The mandated external review of the composition
+(§7) has not occurred, so this is not yet a reviewed construction.
 
 ## 10. Related documents
 

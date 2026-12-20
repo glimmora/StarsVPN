@@ -123,19 +123,56 @@ tuned with battery and loss benchmarks before the freeze — no number is claime
 ### 4.7 Teardown and the shared error-code registry
 
 `TEARDOWN` erases per-hop keys and emits signed receipts exactly once
-([../architecture/data-plane.md](../architecture/data-plane.md) §4.1). The registry below is
-**candidate** (names and values) and is the single registry all platforms implement; the
-API-surface mirror `../api/errors.md` (planned) must stay aligned per
+([../architecture/data-plane.md](../architecture/data-plane.md) §4.1). The codes below are the
+wire- and client-relevant subset of the one registry all platforms implement; the full registry
+(2000–2999 node operator API + public-RPC envelope, 3000–3999 SDK revert decoding, 9000–9999
+generic) lives in [../api/errors.md](../api/errors.md) §4.2 — the only numeric source (the
+numbers below are a mirror; §4.2 wins on any conflict). Wire errors are node-signed;
+client-state codes never appear on the wire. Mismatch semantics per
 [../cryptography/protocol-versioning.md](../cryptography/protocol-versioning.md) §4.5.
-Wire errors are node-signed; client-state codes never appear on the wire.
 
-| Range | Class | Codes (candidate) |
+| Code | Name | Surface |
 |---|---|---|
-| `0x01xx` | negotiation & version | `0x0101 HANDSHAKE_VERSION_UNSUPPORTED` · `0x0102 SUITE_UNSUPPORTED` · `0x0103 POLICY_FLOOR_REFUSED` · `0x0104 ARTIFACT_VERSION_UNSUPPORTED` · `0x0105 MESSAGE_MALFORMED` · `0x0106 FRAMING_ERROR` |
-| `0x02xx` | circuit & transport | `0x0201 NODE_UNREACHABLE` · `0x0202 CIRCUIT_SETUP_TIMEOUT` · `0x0203 CIRCUIT_SETUP_REFUSED` · `0x0204 AUTH_SIGNATURE_INVALID` · `0x0205 REPLAY_DETECTED` · `0x0206 AEAD_AUTH_FAILED` · `0x0207 REKEY_FAILED` · `0x0208 HEARTBEAT_TIMEOUT` · `0x0209 CIRCUIT_EXPIRED` · `0x020A NODE_NOT_ELIGIBLE` |
-| `0x03xx` | session authorization & payment | `0x0301 SESSION_AUTH_REJECTED` · `0x0302 ESCROW_ID_UNKNOWN` · `0x0303 ESCROW_EXHAUSTED` · `0x0304 ESCROW_LOCK_FAILED` · `0x0305 QUOTE_EXPIRED` · `0x0306 QUOTE_MISMATCH` · `0x0307 VOUCHER_INVALID` |
-| `0x04xx` | client platform states | `0x0401 KILL_SWITCH_ENGAGED` · `0x0402 TUNNEL_INTERFACE_ERROR` · `0x0403 DNS_ENFORCEMENT_UNAVAILABLE` |
-| `0x05xx` | wallet & account | `0x0501 WALLET_DISCONNECTED` · `0x0502 CHAIN_ID_MISMATCH` · `0x0503 INSUFFICIENT_STV` · `0x0504 WALLET_SIGNATURE_REFUSED` · `0x0505 ERC1271_UNAVAILABLE` |
+| 0 | OK | wire TEARDOWN reason (not an error) |
+| 1001 | HANDSHAKE_VERSION_UNSUPPORTED | wire |
+| 1002 | SUITE_UNSUPPORTED | wire |
+| 1003 | POLICY_FLOOR_REFUSED | wire |
+| 1004 | ARTIFACT_VERSION_UNSUPPORTED | wire |
+| 1005 | DOWNGRADE_REFUSED | wire |
+| 1010 | REPLAY_DETECTED | wire |
+| 1011 | CAPACITY_EXCEEDED | wire |
+| 1012 | PROVIDER_SUSPENDED | wire |
+| 1013 | STAKE_FLOOR_UNSATISFIED | wire |
+| 1014 | QUOTE_EXPIRED | wire |
+| 1015 | SNAPSHOT_STALE | wire |
+| 1016 | ANCHOR_MISMATCH | wire |
+| 1017 | SIGNATURE_INVALID | wire |
+| 1018 | SESSION_NOT_FOUND | wire |
+| 1019 | ESCROW_INSUFFICIENT | wire |
+| 1020 | MESSAGE_MALFORMED | wire |
+| 1021 | FRAMING_ERROR | wire |
+| 1022 | NODE_UNREACHABLE | wire |
+| 1023 | CIRCUIT_SETUP_TIMEOUT | wire |
+| 1024 | CIRCUIT_SETUP_REFUSED | wire |
+| 1025 | AEAD_AUTH_FAILED | wire |
+| 1026 | REKEY_FAILED | wire |
+| 1027 | HEARTBEAT_TIMEOUT | wire |
+| 1028 | CIRCUIT_EXPIRED | wire |
+| 1029 | NODE_NOT_ELIGIBLE | wire |
+| 1030 | SESSION_AUTH_REJECTED | wire |
+| 1031 | ESCROW_ID_UNKNOWN | wire |
+| 1032 | ESCROW_EXHAUSTED | wire |
+| 1033 | ESCROW_LOCK_FAILED | client local |
+| 1034 | QUOTE_MISMATCH | wire |
+| 1035 | VOUCHER_INVALID | wire |
+| 4001 | KILL_SWITCH_ENGAGED | client local |
+| 4002 | TUNNEL_INTERFACE_ERROR | client local |
+| 4003 | DNS_ENFORCEMENT_UNAVAILABLE | client local |
+| 5001 | WALLET_DISCONNECTED | client local |
+| 5002 | CHAIN_ID_MISMATCH | client local |
+| 5003 | INSUFFICIENT_STV | client local |
+| 5004 | WALLET_SIGNATURE_REFUSED | client local |
+| 5005 | ERC1271_UNAVAILABLE | client local |
 
 Parity rule: identical condition → identical code on every platform; parity is a release gate
 ([ADR-0020](../adr/0020-client-architecture.md) test requirements).
@@ -163,9 +200,10 @@ is fresh within its staleness bound at setup time.
 
 ## 7. Limitations
 
-Nothing is implemented; every size, code value, and timing constant is candidate until the
-interoperability freeze; the golden vectors do not exist yet; the registry will grow and its
-candidate values may be renumbered before the freeze (only names are stable in intent).
+Nothing is implemented on any wire; every size and timing constant is candidate until the
+interoperability freeze, and the golden vectors do not exist yet. Registry numbers are frozen by
+the canonical registry ([../api/errors.md](../api/errors.md) §4.2): only appends within a range
+are permitted — numbers are never reused or renumbered.
 
 ## 8. Test requirements
 

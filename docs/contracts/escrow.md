@@ -79,13 +79,19 @@ Duplicate/repeat locks for the same circuit hash revert (`Escrow__SessionAlready
   regardless of provider behavior — a hostile, absent, or censoring provider cannot strand
   funds. Pausing the system (emergency pause) may delay *new* locks and *new* claims but is
   designed never to block a timed-out refund (candidate policy, [security.md](security.md)).
+- **Skeleton deviation (documented):** `contracts/src/payments/EscrowVault.sol` implements a
+  single gate — `refund()` is callable `LOCK_TIMEOUT` (7 days, candidate) after lock time for
+  every escrow, and `DISPUTE_WINDOW` gates batch finalization, not refund eligibility. Claims
+  already booked are excluded from the refundable remainder, so no provider claim can be
+  refunded away; the two-timer policy above remains the target design.
 
 ### 4.5 Conservation invariant
 
-For every escrow: `locked == settled + refunded + held` — and globally
-`Σ locked == Σ settled + Σ refunded + Σ held` at every block. Enforced by state-machine
-construction (each transition moves exactly one bucket) and tested as a Foundry invariant; escrow
-can only move STV, never create it ([overview.md](overview.md) §4.2).
+For every escrow: `locked == claimed + refunded + held + remaining` (remaining = still
+refundable; claimed splits into booked vs paid-out) — and globally
+`Σ locked == Σ claimed + Σ refunded + Σ held + Σ remaining` at every block. Enforced by
+state-machine construction (each transition moves exactly one bucket) and tested as a Foundry
+invariant; escrow can only move STV, never create it ([overview.md](overview.md) §4.2).
 
 ### 4.6 Reentrancy protection notes
 
@@ -95,13 +101,16 @@ All value-moving externals (`lock`, `refund`, settlement draws, dispute executio
 (trusted-interface whitelist, themselves immutable); transfers use the minimum call surface with
 no unbounded forwarding gas. These notes expand in [security.md](security.md).
 
-### 4.7 Events catalog (candidate signatures)
+### 4.7 Events catalog
 
-`EscrowLocked(escrowId, client, circuitHash, amount, quoteHash)`,
-`EscrowActivated(escrowId)`, `EscrowClaimed(escrowId, settlementId, claimedAmount)` (emitted by the
-settlement path), `EscrowRefunded(escrowId, amount)`, `EscrowHoldPlaced(escrowId, slice,
-disputeId)`, `EscrowHoldReleased(escrowId, slice, ruling)`. Events carry amounts and hashes
-only — never route, destination, or usage rows.
+`EscrowLocked(escrowId, client, circuitHash, amountWei, quoteHash)`,
+`EscrowActivated(escrowId)`, `EscrowReleased(escrowId, batchId, amountWei)`,
+`EscrowPaidOut(escrowId, distributor, amountWei)`,
+`EscrowUnclaimedReturned(escrowId, batchId, amountWei)`,
+`EscrowRefunded(escrowId, client, amountWei)`, `EscrowDisputed(escrowId, disputeRef, amountWei)`,
+`EscrowHoldReleased(escrowId, disputeRef, amountWei)`. Every event is emitted by `EscrowVault`
+itself (single-emitter rule, [events.md §4.10](../api/events.md)); events carry amounts and
+hashes only — never route, destination, or usage rows.
 
 ## 5. Dependencies
 
