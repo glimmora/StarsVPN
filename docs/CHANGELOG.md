@@ -23,14 +23,22 @@ but unaudited**: no audit, deployment, or benchmark has occurred.
 
 - ML-KEM-768, ChaCha20-Poly1305, HKDF-SHA-256, suite registry, hybrid handshake, and onion
   sealing at [stars-crypto](../node/crates/stars-crypto/src/lib.rs) — IMPLEMENTED (unaudited).
+- ML-DSA-65 node-identity signatures (FIPS 204, hedged) at [mldsa.rs](../node/crates/stars-crypto/src/mldsa.rs);
+  real signatures in the handshake; node identity carries both keys with separate 0o600 seed files — IMPLEMENTED (unaudited).
+- AES-256-GCM AEAD (NIST TC13/TC14 vectors) at [aead_aesgcm.rs](../node/crates/stars-crypto/src/aead_aesgcm.rs);
+  registry AEAD rows now selectable — IMPLEMENTED (unaudited).
 - 16-byte packet header with `suite_id` plus onion `HopHint` and layer-body framing at
   [stars-wire](../node/crates/stars-wire/src/lib.rs) — IMPLEMENTED (unaudited).
 - Canonical envelope, HopSetup (1325 B) / HopSetupAck codecs, and the 31-code error enum at
   [stars-proto](../node/crates/stars-proto/src/envelope.rs) — IMPLEMENTED (unaudited).
+- Rekey epoch confirmation: `rekey_confirmation_tag`/`rekey_confirm` + the REKEY_SYNC codec
+  (envelope type 5) at [rekey.rs](../node/crates/stars-proto/src/rekey.rs) — IMPLEMENTED (unaudited).
 - ML-KEM-768 node identity (seed file mode 0o600) and a three-hop circuit integration test
   at [stars-node](../node/crates/stars-node/src/identity.rs) — IMPLEMENTED (unaudited).
 - Invariant (8) and fuzz (14) suites at [InvariantTests.t.sol](../contracts/test/InvariantTests.t.sol)
   and [FuzzTests.t.sol](../contracts/test/FuzzTests.t.sol) — IMPLEMENTED (unaudited).
+- Contract unit suites: [Vouchers](../contracts/test/Vouchers.t.sol) (14), [RewardsDistributor](../contracts/test/RewardsDistributor.t.sol) (19),
+  [Treasury](../contracts/test/Treasury.t.sol) (14), [ERC1271Adapter](../contracts/test/ERC1271Adapter.t.sol) (14) — IMPLEMENTED (unaudited).
 - Shared test fixture and system handler at [StarsFixture.sol](../contracts/test/StarsFixture.sol)
   and [StarsSystemHandler.sol](../contracts/test/StarsSystemHandler.sol) — IMPLEMENTED (unaudited).
 - Nightly unseeded deep fuzz/invariant campaign workflow at
@@ -44,6 +52,9 @@ but unaudited**: no audit, deployment, or benchmark has occurred.
   `EscrowVault.refund()`, signature `(escrowId, client, amountWei)` — IMPLEMENTED (unaudited).
 - Wire packet header 14 → 16 bytes (added `suite_id`) at
   [stars-wire](../node/crates/stars-wire/src/lib.rs) — IMPLEMENTED (unaudited).
+- Contract test suite now 112 tests (90 unit + 8 invariant + 14 fuzz) — IMPLEMENTED (unaudited).
+- PR fuzz gate in [ci-contracts.yml](../.github/workflows/ci-contracts.yml) pinned to a fixed
+  seed (reproducible failures); the nightly campaign stays unseeded — IMPLEMENTED (unaudited).
 
 ### Fixed
 
