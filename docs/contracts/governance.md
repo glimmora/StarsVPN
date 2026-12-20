@@ -117,8 +117,9 @@ proceed); pause auto-lapse; multisig threshold enforcement;
 
 ## 9. Implementation status
 
-**PROPOSED** — governance design complete; no contract exists, nothing is deployed or audited;
-multisig threshold and all durations are candidate parameters.
+**IMPLEMENTED (unaudited)** — `StarsGovernor` is implemented at skeleton depth in `contracts/`,
+with the parameter queue exercised by the invariant campaign; it is unaudited and undeployed, and
+the multisig threshold and all durations remain candidate parameters.
 
 ## 10. Related documents
 

@@ -124,8 +124,9 @@ price versions; settlement idempotency across split migrations
 
 ## 9. Implementation status
 
-**PROPOSED** — pricing logic exists only as interface-level skeletons in `contracts/`
-(registry/marketplace facets); this design is unimplemented, unaudited, and undeployed
+**IMPLEMENTED (unaudited)** — pricing logic (the registry price facets and the marketplace quote
+composition) is implemented at skeleton depth in `contracts/`, covered by the green registry unit
+suite plus the invariant and fuzz campaigns; it is unaudited and undeployed
 ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents
