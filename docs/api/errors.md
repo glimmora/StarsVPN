@@ -103,7 +103,7 @@ wire). Meanings and Solidity-error mappings are normative here and referenced by
 | 3010 | STAKE_INVALID_TIER | unknown stake tier | revert decode | Staking__InvalidTier |
 | 3011 | STAKE_WRONG_AMOUNT | stake ≠ tier amount | revert decode | Staking__WrongAmount |
 | 3012 | NOT_STAKED | provider has no stake | revert decode | Staking__NotStaked |
-| 3013 | UNBOND_PENDING | unbond already requested | revert decode | Staking__UnbondPending |
+| 3013 | UNBOND_PENDING | unbond open on a still-bonded stake (no longer fires after a completed withdrawal) | revert decode | Staking__UnbondPending |
 | 3014 | UNBOND_NOT_INITIATED | withdraw without unbond request | revert decode | Staking__UnbondNotInitiated |
 | 3015 | UNBOND_TOO_EARLY | unbond delay not elapsed | revert decode | Staking__UnbondTooEarly |
 | 3016 | STAKING_PAYOUT_COOLDOWN | stake payout inside cooldown | revert decode | Staking__PayoutCooldown |
@@ -155,7 +155,7 @@ wire). Meanings and Solidity-error mappings are normative here and referenced by
 | 3074 | NOTHING_TO_CLAIM | no claimable rewards | revert decode | Rewards__NothingToClaim |
 | 3075 | REWARDS_INVALID_CATEGORY | unknown rewards category | revert decode | Rewards__InvalidCategory |
 | 3080 | TRANSFER_FAILED | native STV transfer reverted | revert decode | Escrow__TransferFailed, Staking__TransferFailed, Treasury__TransferFailed, Rewards__TransferFailed |
-| 3085 | WIRING_INVALID | deploy-time wiring error | revert decode | `*__WiringZeroAddress` and the `*AlreadyWired`/`*NotWired` family |
+| 3085 | WIRING_INVALID | deploy-time wiring error | revert decode | `*__WiringZeroAddress` and the `*AlreadyWired`/`*NotWired` family, `Escrow__RewardsNotWired` |
 | 3999 | UNKNOWN_REVERT | unmapped revert data — passed through raw | revert decode | n/a |
 | 4001 | KILL_SWITCH_ENGAGED | kill switch blocking all traffic | client local | n/a |
 | 4002 | TUNNEL_INTERFACE_ERROR | TUN/Wintun/NetworkExtension failure | client local | n/a |

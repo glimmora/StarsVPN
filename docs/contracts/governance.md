@@ -35,11 +35,18 @@ durations ([disputes.md](disputes.md)), dispute bond defaults, batch size caps
 itself. Consumers read values at execution time and **record the parameter version used** in their
 events — settled history is never recomputed when parameters change (ADR-0017).
 
+**Implemented (skeleton) vs target:** `StarsGovernor` implements the versioned `uint256` registry
+with `getParameter(key)` / `getParameterVersion(key)` and a monotonically increasing per-key version.
+**NOT IMPLEMENTED:** consumer wiring — no application contract reads a Governor parameter or pause
+flag today (splits, windows, and caps are compile-time `StarsConfig`/contract constants), so no
+current event carries a Governor parameter version.
+
 ### 4.2 Timelock-delayed parameter changes
 
-Every change follows: `ParameterQueued(key, newValue, executableAfter)` → delay (candidate
-duration) → `ParameterExecuted(key, oldValue, newValue, version)`. Cancellation is possible until
-execution. The timelock has no emergency bypass for parameter changes; only the scoped pause
+Every change follows: `setParameter` emits `ParameterQueued(key, newValue, executableAfter)` →
+delay (candidate `PARAM_CHANGE_DELAY`, 2 days) → permissionless `executeParameter` emits
+`ParameterChanged(key, oldValue, newValue, version)` (the candidate name `ParameterExecuted` is not
+used). Cancellation (`cancelParameter`) is possible until execution. The timelock has no emergency bypass for parameter changes; only the scoped pause
 (4.5) has a faster path, and the pause changes no parameters.
 
 ### 4.3 Multisig administration at launch (candidate 3-of-5)
@@ -69,6 +76,14 @@ The guardian role (at launch: the same multisig, candidate) can pause exactly th
 | `ESCROW` | new escrow locks |
 | `SETTLEMENT` | new batch submission and finalization |
 
+**Implemented (skeleton) vs target:** the Governor records the three scope flags
+(`pause(bool marketplace, bool escrow, bool settlement)` → `ContractPaused`, `unpause(...)` →
+`ContractUnpaused`, permissionless `lapsePause(scope)` after `PAUSE_MAX_DURATION` → `PauseLapsed`),
+but **no consumer reads them** — the scope table above is the target wiring. `EscrowVault` and
+`Settlement` enforce their own owner-gated `Pausable` guard (`pause()`/`unpause()` → `Paused`/
+`Unpaused`), which halts new locks and batch submission/finalization respectively and, like the
+target design, never blocks refunds or claims. Treasury is not pausable.
+
 Explicitly **never in scope**: moving funds; blocking permissionless refunds after window expiry;
 altering settled marks or claimable balances; changing parameters without the timelock; pausing
 claims of already-booked rewards; pausing anything outside the contract system. A pause is
@@ -79,13 +94,14 @@ become a permanent freeze. Every pause action emits scope and expiry.
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `ParameterQueued` | key, new value, executable after | change proposal |
-| `ParameterCanceled` | key | cancellation inside the delay |
-| `ParameterExecuted` | key, old value, new value, version | change execution |
-| `MultisigChanged` | threshold, signer set | administration change (candidate stage) |
-| `PauseSet` | scope, expiry | emergency pause |
-| `PauseLapsed` | scope | automatic expiry (honest default) |
-| `TimelockDelayChanged` | new delay | self-governing delay change |
+| `ParameterQueued` | key indexed, newValue, executableAfter | change proposal (`setParameter`) |
+| `ParameterCanceled` | key indexed | cancellation inside the delay (`cancelParameter`) |
+| `ParameterChanged` | key indexed, oldValue, newValue, version | change execution (`executeParameter`; the candidate name `ParameterExecuted` is not used) |
+| `ContractPaused` | scope indexed, expiry | emergency pause per scope (`pause`; the candidate name `PauseSet` is not used) |
+| `ContractUnpaused` | scope indexed | explicit unpause per scope (`unpause`) |
+| `PauseLapsed` | scope indexed | automatic expiry (`lapsePause`, honest default) |
+| `MultisigChanged` | threshold, signer set | **NOT IMPLEMENTED** — candidate administration change; the skeleton's administration is the single `Ownable2Step` owner |
+| `TimelockDelayChanged` | new delay | **NOT IMPLEMENTED** — the delay is a compile-time constant (`PARAM_CHANGE_DELAY`) |
 
 ## 5. Dependencies
 
@@ -117,9 +133,15 @@ proceed); pause auto-lapse; multisig threshold enforcement;
 
 ## 9. Implementation status
 
-**IMPLEMENTED (unaudited)** — `StarsGovernor` is implemented at skeleton depth in `contracts/`,
-with the parameter queue exercised by the invariant campaign; it is unaudited and undeployed, and
-the multisig threshold and all durations remain candidate parameters.
+**IMPLEMENTED (unaudited)** — `StarsGovernor` is implemented at skeleton depth in
+`contracts/src/governance/StarsGovernor.sol`; it has no dedicated unit suite but is deployed in the
+shared fixture, where the invariant campaign drives the full queue → delay → execute path
+(`invariant_parameterRegistrySanity` checks split closure, window ordering, and that the Governor's\nlive parameter versions mirror the versions recorded by the handler). It is
+unaudited and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)). **NOT IMPLEMENTED:** the
+`MultisigChanged` and `TimelockDelayChanged` events, the multisig itself (a single `Ownable2Step`
+owner stands in for the candidate 3-of-5), consumer wiring of parameters and pause scopes (§4.1,
+§4.5), and a self-governing delay change. The multisig threshold and all durations remain candidate
+parameters.
 
 ## 10. Related documents
 

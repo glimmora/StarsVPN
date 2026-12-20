@@ -65,6 +65,7 @@ routes never go on-chain; packet forwarding never requires a per-packet RPC call
 | [overview.md](overview.md) | This overview and directory index |
 | [l1-deployment.md](l1-deployment.md) | Design-level L1 deployment runbook; environment separation |
 | [genesis.md](genesis.md) | Subnet-EVM genesis structure; STV allocation (exact wei); supply invariant |
+| [genesis-config.md](genesis-config.md) | Genesis parameter register, open-decisions register, release-triplet record, reproducible-build policy |
 | [subnet-evm.md](subnet-evm.md) | Subnet-EVM pinning, upgrade tracking, precompile usage, compatibility policy |
 | [native-stv.md](native-stv.md) | STV as native coin: supply policy, pool emissions, burns, wrapped-STV rules |
 | [gas-and-fees.md](gas-and-fees.md) | Fee configuration, candidate initial values, fee revenue policy, monitoring |

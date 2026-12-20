@@ -52,7 +52,7 @@ only — executed history is immutable.
 Every spend is a queued action: propose → timelock delay (candidate duration) → execute, with the
 recipient, amount, and execution deadline recorded in the event. The launch administration is a
 **candidate 3-of-5 multisig** (candidate threshold and signer set, published at launch) — the
-same multisig family as [governance.md](governance.md) §4.4. The timelock gives the community an
+same multisig family as [governance.md](governance.md) §4.3. The timelock gives the community an
 observation window before any outflow; cancellation is possible during the delay.
 
 ### 4.4 Transparency events
@@ -63,16 +63,28 @@ observation window before any outflow; cancellation is possible during the delay
 | `WithdrawalQueued` | withdrawalId indexed, to indexed, amountWei, executableAfter | timelocked withdrawal queued (propose → delay → execute) |
 | `WithdrawalCanceled` | withdrawalId indexed | queued withdrawal canceled during the delay |
 | `TreasuryWithdrawal` | withdrawalId indexed, to indexed, amountWei | executed outflow |
-| `ReleaseScheduled` / `ReleaseExecuted`, `TreasuryPaused` / `TreasuryUnpaused` | tranche id, destination, amount wei, unlock time / scope, expiry | **NOT IMPLEMENTED IN THE SKELETON** — candidate release-schedule and emergency-pause families ([../../contracts/README.md](../../contracts/README.md)) |
+| `ReleaseScheduled` / `ReleaseExecuted`, `TreasuryPaused` / `TreasuryUnpaused` | tranche id, destination, amount wei, unlock time / scope, expiry | **NOT IMPLEMENTED** — candidate release-schedule and emergency-pause families ([../../contracts/README.md](../../contracts/README.md)); Treasury declares no such events |
+
+Implemented surface: `requestWithdrawal(to, amountWei)` queues a timelocked withdrawal
+(`WITHDRAWAL_DELAY`, 2 days candidate) → `cancelWithdrawal(id)` during the delay or permissionless
+`executeWithdrawal(id)` once `executableAfter` passes; `claimFeeShare(rewardsDistributor)` pulls the
+treasury pool balance booked by [rewards.md](rewards.md). A `SpendQueued` purpose field is not
+recorded, and **Treasury has no pause surface** — it inherits `Ownable2Step` and `ReentrancyGuard`
+only, and no Governor pause scope names it.
 
 ### 4.5 Emergency pause policy
 
-The pause (guardian action, [governance.md](governance.md) §4.6) freezes new release scheduling,
+The pause (guardian action, [governance.md](governance.md) §4.5) freezes new release scheduling,
 new release executions, and new spend executions for a **bounded** period (candidate max duration,
 must be re-asserted to extend). It never touches anything outside treasury outflows: client escrow
 refunds, provider reward claims, and settled marks are outside treasury scope and keep working. A
 pause is for incident response (a compromised operating wallet, for instance) — it delays
 spending, it cannot confiscate or redirect anything.
+
+**NOT IMPLEMENTED:** the implemented Treasury has **no pause surface** (§4.4). Its only spending
+control is the owner-gated withdrawal queue plus its delay; a pause of the kind described here — and
+its `TreasuryPaused`/`TreasuryUnpaused` events — is a candidate addition that would require a new
+contract generation.
 
 ### 4.6 What governance can never do
 
@@ -104,7 +116,9 @@ administrative transfer of the balance outside queued, timelocked actions.
 ## 7. Limitations
 
 The release schedule, operating-wallet list, multisig threshold, and pause durations are candidate
-parameters; none is ratified. No treasury contract exists; nothing is deployed or audited.
+parameters; none is ratified. The skeleton implements the deposit, fee-share, and withdrawal-queue
+paths only; the release schedule, multisig administration, and pause are not implemented, and nothing
+is deployed or audited.
 
 ## 8. Test requirements
 
@@ -116,8 +130,15 @@ under fuzzing; event completeness for every balance change
 
 ## 9. Implementation status
 
-**IMPLEMENTED (unaudited)** — `Treasury` is implemented at skeleton depth with a 14-test unit
-suite; it is unaudited and undeployed, and all amounts and schedules remain candidate parameters.
+**IMPLEMENTED (unaudited)** — `Treasury` is implemented at skeleton depth in
+`contracts/src/treasury/Treasury.sol` with a dedicated 14-test unit suite
+(`contracts/test/Treasury.t.sol`: deposit accounting, fee-share pull, withdrawal queue/cancel/execute
+ordering incl. early-execution and already-resolved reverts, transfer-failure rollback, and
+outflows-never-exceed-deposits conservation) and is deployed in the shared invariant/fuzz fixture; it
+is unaudited and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)). **NOT IMPLEMENTED:** the
+release-schedule event family, the emergency pause (no pause surface), multisig administration
+(single `Ownable2Step` owner), and the `SpendQueued` purpose field. All amounts and schedules remain
+candidate parameters.
 
 ## 10. Related documents
 

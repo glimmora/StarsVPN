@@ -111,9 +111,11 @@ any funds move.
 
 ## 7. Limitations
 
-No code exists: the whole flow is PROPOSED. All durations, intervals, splits, and caps are
-candidates. Payment-graph correlation is inherent (principle 6). On-chain ML-DSA receipt
-verification awaits the upstream precompile. Package and subscription pricing are undesigned.
+The escrow → voucher → settlement → rewards path is implemented at skeleton depth but unaudited
+and undeployed; dispute resolution, the two-timer refund policy, and Governor-sourced parameters are
+not implemented ([../contracts/overview.md](../contracts/overview.md) §9). All durations, intervals,
+splits, and caps are candidates. Payment-graph correlation is inherent (principle 6). On-chain ML-DSA
+receipt verification awaits the upstream precompile. Package and subscription pricing are undesigned.
 
 ## 8. Test requirements
 
@@ -124,9 +126,16 @@ role sub-split; dispute lifecycle; conservation fuzzing.
 
 ## 9. Implementation status
 
-**PROPOSED** — complete design corpus; no payment code is implemented, audited, or deployed
-([SPEC-CANON.md §0](../../SPEC-CANON.md)). ERC-1271 PQ smart-account authorization and on-chain
-ML-DSA receipt verification: **UPSTREAM DEPENDENCY**.
+**IMPLEMENTED (unaudited)** — the escrow → voucher → batch settlement → rewards path
+(`EscrowVault`, `Vouchers`, `Settlement`, `RewardsDistributor`, `Treasury`, with `ProviderRegistry`,
+`ProviderStaking`, `Marketplace`, `StarsGovernor`, and `ERC1271Adapter` around it) is implemented at
+skeleton depth in `contracts/src/**` and exercised by the per-contract unit suites plus the shared
+invariant (8) and fuzz (14) campaigns; nothing is audited or deployed
+([SPEC-CANON.md §0](../../SPEC-CANON.md)). Per-document status: [escrow.md](escrow.md) §9,
+[micropayments.md](micropayments.md) §9, [provider-settlement.md](provider-settlement.md) §9,
+[refunds.md](refunds.md) §9. NOT IMPLEMENTED: the Disputes contract, a `BatchRejected` event,
+ slashing, the ZK registry, and the two-timer refund policy. ERC-1271 PQ smart-account authorization
+and on-chain ML-DSA receipt verification: **UPSTREAM DEPENDENCY**.
 
 ## 10. Related documents
 

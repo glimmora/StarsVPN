@@ -46,7 +46,8 @@ All values are native STV (18 decimals); there is no ERC-20 STV path (SPEC-CANON
 The distributor is **pull-based**: recipients call `claim` and receive STV only for balances
 already booked. No push transfers — no unsolicited transfers, no gas griefing of recipients, and
 no callback surface. Balance records are an append-only ledger: every credit and claim is
-reconstructible from `RewardsCredited` and `RewardsClaimed` events; the contract balance must always cover
+reconstructible from the `RewardsCredited`, `PoolSharesCredited`, and `RewardsClaimed` events (the
+candidate names `SharesCredited` and `Claimed` are not used); the contract balance must always cover
 the sum of unclaimed balances (invariant, [security.md](security.md)).
 
 ### 4.3 No double-claim (per-session settlement marks)
@@ -58,8 +59,9 @@ Three locks prevent paying twice:
 2. **Per-session marks:** crediting is keyed by (session, role); the (session, provider) settle-once
    marks of [settlement.md](settlement.md) §4.3 mean every credit corresponds to exactly one
    settled claim — a re-credited session reverts.
-3. **Claim accounting:** `claim` is non-reentrant, checks-effects-interactions, and decrements the
-   balance atomically; claiming twice only yields the remaining balance, never more.
+3. **Claim accounting:** `claim` is non-reentrant, checks-effects-interactions, and zeroes the
+   caller's entire balance atomically before the transfer; a repeat claim with nothing booked reverts
+   `Rewards__NothingToClaim` rather than paying a zero amount.
 
 ### 4.4 Non-provider destinations
 
@@ -84,10 +86,11 @@ a governance milestone.
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `RewardsCredited` | `batchId` indexed, `sessionId` indexed, provider indexed, roleBit, amountWei | provider credit per session and role |
-| `PoolSharesCredited` | `batchId` indexed, pool indexed, category, amountWei | non-provider credit per batch; category: 0 treasury, 1 validator rewards, 2 security reserve, 3 ecosystem |
-| `RewardsClaimed` | account indexed, amountWei | payout of the caller's entire booked balance |
-| `ValidatorPoolForwarded` | amount wei, destination | **NOT IMPLEMENTED IN THE SKELETON** — candidate onward distribution (upstream native staking manager, ADR-0005) |
+| `RewardsCredited` | `batchId` indexed, `sessionId` indexed, provider indexed, roleBit, amountWei | provider credit per session and role (implemented name; the candidate `SharesCredited` is not used) |
+| `PoolSharesCredited` | `batchId` indexed, pool indexed, category, amountWei | non-provider credit per batch — no parameter version is recorded; category: 0 treasury, 1 validator rewards, 2 security reserve, 3 ecosystem |
+| `RewardsClaimed` | account indexed, amountWei | payout of the caller's entire booked balance; a repeat claim with nothing booked reverts `Rewards__NothingToClaim` (implemented name; the candidate `Claimed` is not used) |
+| `SettlementWired` / `PoolWired` | settlement / category indexed, pool | one-time owner wiring of Settlement and of each pool address (`setSettlement` / `setPoolAddress`; lifecycle events absent from the candidate catalog) |
+| `ValidatorPoolForwarded` | amountWei, destination | **NOT IMPLEMENTED** — candidate onward distribution (upstream native staking manager, ADR-0005); the validator-rewards share is booked as a claimable pool balance instead |
 
 ## 5. Dependencies
 
@@ -119,9 +122,13 @@ timelocked parameter change with historical batches unaffected; pool-category cl
 
 ## 9. Implementation status
 
-**IMPLEMENTED (unaudited)** — `RewardsDistributor` is implemented at skeleton depth with a
-19-test unit suite plus the credited-minus-claimed invariant; it is unaudited and undeployed, and
-all percentages remain candidate parameters.
+**IMPLEMENTED (unaudited)** — `RewardsDistributor` is implemented at skeleton depth in
+`contracts/src/rewards/RewardsDistributor.sol` with a 19-test unit suite
+(`contracts/test/RewardsDistributor.t.sol`) plus the shared invariant (8, including
+`invariant_rewardClaimAccounting`: credited − claimed = claimable, balance ≥ Σ claimable) and fuzz (14)
+campaigns; it is unaudited and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)). **NOT
+IMPLEMENTED:** the `ValidatorPoolForwarded` onward path (§4.6) and Governor-sourced split parameters
+(`StarsConfig` constants, §4.5). All percentages remain candidate parameters.
 
 ## 10. Related documents
 

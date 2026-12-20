@@ -64,6 +64,12 @@ import {ERC1271Adapter} from "../src/quill/ERC1271Adapter.sol";
  *           always be resolved without extra ghost bookkeeping.
  *         - Registry suspend/reinstate are onlyOwner (owner prank); deregister
  *           requires staking.unbondingCompleted(provider).
+ *         - ProviderStaking.lock() reverts Staking__UnbondPending only while an
+ *           unbond is open on a still-bonded stake; after a completed
+ *           withdrawal the leftover unbondEligibleAt is the marker
+ *           unbondingCompleted() reads, and the next lock() clears it — so a
+ *           re-lock (including a tier move down) under the same identity is a
+ *           valid campaign action, not a dead end.
  *         - RewardsDistributor and Treasury have payable receive()s; the
  *           treasuryPool actor IS the deployed Treasury contract (Deploy.s.sol
  *           wiring), so claiming for it exercises Treasury.receive().
@@ -512,14 +518,27 @@ contract StarsSystemHandler is StdUtils {
     /**
      * @notice Locks or upgrades a provider's stake to the bounded tier, paying
      *         exactly the tier difference (ProviderStaking.lock semantics).
-     * @dev Skips while an unbond is pending (lock reverts), when the tier does
-     *      not increase the stake (downgrades need unbonding), or when the
-     *      provider cannot cover the difference.
+     * @dev Skips only while an unbond is open on a STILL-BONDED stake (that is
+     *      the one state where lock() reverts Staking__UnbondPending). After a
+     *      completed withdrawal the stake is zero and the stale timestamp is
+     *      only the withdrawn marker, which the next lock() clears — so a
+     *      re-lock under the same identity is a valid campaign action.
+     * @dev For live records (Registered/Active/Suspended) the tier is lifted to
+     *      the strictest floor the provider's currently held roles need,
+     *      mirroring the lift in registerProvider, so a handler-driven stake
+     *      never leaves a live provider below one of its own role floors.
+     *      ProviderStaking.lock itself is role-agnostic; the registry owns the
+     *      role-floor coupling.
      */
     function stake(uint8 providerIdx, uint8 tierSeed) external {
         address provider = providers[_bound(providerIdx, 0, providers.length - 1)];
+        if (staking.stakeOf(provider) != 0 && staking.unbondEligibleAt(provider) != 0) return;
         uint8 tier = uint8(_bound(tierSeed, 0, 3));
-        if (staking.unbondEligibleAt(provider) != 0) return;
+        ProviderRegistry.ProviderState state = registry.stateOf(provider);
+        if (state != ProviderRegistry.ProviderState.None && state != ProviderRegistry.ProviderState.Deregistered) {
+            uint8 neededTier = _neededTierForRoles(registry.rolesOf(provider));
+            if (tier < neededTier) tier = neededTier; // lift to the strictest held-role floor
+        }
         uint256 required = StarsConfig.tierStake(tier);
         uint256 current = staking.stakeOf(provider);
         if (required <= current) return; // lock() only moves stakes up
@@ -570,8 +589,13 @@ contract StarsSystemHandler is StdUtils {
      * @notice Registers a fresh provider end-to-end: stakes inline when the
      *         current stake is below the chosen tier's requirement (the tier is
      *         lifted to the role floor the chosen roles need), then registers.
-     * @dev Skips already-registered providers. Registration leaves the provider
-     *      in the Registered state; activateProvider() is a separate action.
+     * @dev Skips already-registered providers. A staked-then-withdrawn
+     *      unregistered actor CAN register here: after withdraw() the stake is
+     *      zero and the leftover unbond timestamp is only the withdrawn marker,
+     *      which the inline lock() clears. The skip therefore fires only while
+     *      an unbond is open on a still-bonded stake. Registration leaves the
+     *      provider in the Registered state; activateProvider() is a separate
+     *      action.
      */
     function registerProvider(uint8 providerIdx, uint8 rolesSeed, uint8 tierSeed) external {
         address provider = providers[_bound(providerIdx, 0, providers.length - 1)];
@@ -583,7 +607,7 @@ contract StarsSystemHandler is StdUtils {
         uint256 target = StarsConfig.tierStake(tier);
         uint256 current = staking.stakeOf(provider);
         if (current < target) {
-            if (staking.unbondEligibleAt(provider) != 0) return; // lock() would revert
+            if (staking.stakeOf(provider) != 0 && staking.unbondEligibleAt(provider) != 0) return; // lock() would revert
             uint256 cost = target - current;
             if (provider.balance < cost) return;
             vm.prank(provider);

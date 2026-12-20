@@ -54,7 +54,7 @@ invariants, comments at each contract). All amounts are wei (18 decimals).
 | `IValidatorManager` | `src/interfaces/IValidatorManager.sol` | ACP-99 **shape only** — must be pinned to the real icm-contracts release before deployment (UPSTREAM DEPENDENCY) |
 | `IZKVerifier` + registry | `src/interfaces/IZKVerifier.sol` | ZK seam (MEMBERSHIP / RANGE / ACCOUNTING_BATCH); v1 ships interface only, no verifiers |
 | `ProviderRegistry` | `src/registry/ProviderRegistry.sol` | Provider identity, role bitmap, endpoint commitments, capacity, per-role prices (rate-limited, sanity-capped), geo/AS tags, reputation pointer, lifecycle (Registered → Active → Suspended → Deregistered), owner suspension |
-| `ProviderStaking` | `src/staking/ProviderStaking.sol` | Tier locks (100/500/2500/10000 STV, payable), tier upgrades, two-step unbond (14d candidate) + withdraw, role-floor views (exit ≥ Professional); **no slash function in v1 by design** (evidence-gated via the future Disputes flow) |
+| `ProviderStaking` | `src/staking/ProviderStaking.sol` | Tier locks (100/500/2500/10000 STV, payable), tier upgrades, two-step unbond (14d candidate) + withdraw, re-lock after withdraw supported (the next `lock()` clears the completed-unbond marker and starts a fresh stake generation), role-floor views (exit ≥ Professional); **no slash function in v1 by design** (evidence-gated via the future Disputes flow) |
 | `Marketplace` | `src/marketplace/Marketplace.sol` | Read-mostly eligibility matrix + pure quote composition (fee line, TTL, quote hash) + paginated geo/capacity filters; **no events, no per-session storage by design**; client-side selection documented |
 | `EscrowVault` | `src/payments/EscrowVault.sol` | Session escrow (LOCKED → ACTIVE → SETTLED/REFUNDED/DISPUTE_HOLD), permissionless refund after LOCK_TIMEOUT (7d candidate), dispute holds, conservation buckets; **single emitter of escrow events, `escrowId` first everywhere** |
 | `Vouchers` | `src/payments/Vouchers.sol` | Cumulative voucher state per (sessionId, provider): nonce/amount monotonicity, expiry, escrow-cap check (bool); off-chain format documented in NatSpec; settlement-only writer |
@@ -135,6 +135,14 @@ is a bug to reconcile, not a silent fork. Deviations introduced by this skeleton
 - Pause enforcement is per-contract (`Pausable` owner = multisig) while the
   Governor records scoped, auto-lapsing intent; wiring contracts to read the
   Governor's flags directly is an implementation-review item.
+- **Staking lifecycle:** re-lock after withdraw is supported (the next `lock()`
+  clears the completed-unbond marker and starts a fresh stake generation under
+  the same identity, so the documented tier-downgrade path — unbond, withdraw,
+  re-lock — is reachable and each generation must unbond again before
+  deregistration). `lock()` is role-agnostic by design: the registry owns the
+  role-floor coupling, so a re-lock below a held role's floor leaves the
+  provider registered-but-ineligible (Marketplace floor gate) until it tops up
+  or drops the flag.
 - Compile-risk honesty (written without a local toolchain): the suite uses only
   well-trodden Solidity (no assembly, standard try/catch, standard cheatcodes);
   the riskiest spots are the multi-event `vm.expectEmit` orderings in

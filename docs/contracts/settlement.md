@@ -63,11 +63,14 @@ Split of each settled batch total: providers **85%**, treasury **7%**, validator
 security reserve **3%**, ecosystem **2%**; the provider share is sub-split by role from the
 receipts: entry **20%** / middle **25%** / exit **55%** of the provider share (SPEC-CANON §7).
 Splits are computed in wei; each split's rounding residue (bounded by the bucket count) is
-credited to the treasury share (candidate policy, chosen for determinism). In the skeleton, split
-values are candidate compile-time constants in `StarsConfig` (`FEE_SPLIT_VERSION`); the recorded
-`splitVersion` anchors every batch event, and settled history is never recomputed (ADR-0017).
-Migrating live split reads to the StarsGovernor parameter registry ([governance.md](governance.md))
-is a governance milestone.
+credited to the treasury share (candidate policy, chosen for determinism). **Split source
+(implemented):** split values are candidate compile-time constants in `StarsConfig` (`BPS_PROVIDERS`,
+`BPS_TREASURY`, `BPS_VALIDATOR_REWARDS`, `BPS_SECURITY_RESERVE`, `BPS_ECOSYSTEM`, `FEE_SPLIT_VERSION = 1`),
+read directly by `Settlement.splitAmounts()` — no StarsGovernor parameter is consulted at settlement
+time, and the Governor parameter version is never recorded on a batch. The compile-time `splitVersion`
+anchors every batch event, and settled history is never recomputed (ADR-0017). Migrating live split
+reads to the StarsGovernor parameter registry ([governance.md](governance.md)) is a governance
+milestone.
 
 ### 4.5 Dispute window before provider payout
 
@@ -86,6 +89,13 @@ the client, permissionless: the client claims without any provider cooperation, 
 provider cannot strand funds (ADR-0017). Refund = escrowed − Σ settled claims, adjusted by any
 dispute corrections.
 
+**Refund-gate deviation (implemented):** the refund gate is `EscrowVault.LOCK_TIMEOUT` (7 days,
+candidate) measured from lock time — **not** the dispute-window close. `DISPUTE_WINDOW` (3 days,
+candidate) gates batch *finalization* only. Already-booked claims and held slices are excluded from
+the refundable remainder, so nothing a provider has legitimately claimed can be refunded away before
+its window closes; the two-timer policy described above remains the target design
+([escrow.md](escrow.md) §4.4).
+
 ### 4.7 Bounded batch sizes
 
 Candidate caps on sessions per batch and on calldata size, shared with off-chain accounting
@@ -96,12 +106,17 @@ tests and recorded before deployment ([../blockchain/gas-and-fees.md](../blockch
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `BatchSubmitted` | `batchId`, provider, sessionCount, splitVersion | batch arrival; window anchor; `splitVersion` is `StarsConfig.FEE_SPLIT_VERSION` (candidate split-scheme version, value 1) — not a governor parameter version |
-| `BatchRejected` | `batchId`, reason code | **NOT EMITTED IN THE SKELETON** — candidate design event; rejection is atomic by revert (`Settlement__*` errors): a rejected batch moves no funds and marks nothing |
-| `BatchSettled` | `batchId`, providerWei, treasuryWei, validatorWei, securityWei, ecosystemWei, splitVersion | credit booking |
-| `SessionSettled` | `sessionId`, provider, roleBit, claimedWei, providerWei | per-session claim mark; roleBit: 1 = entry, 2 = middle, 4 = exit |
-| `BatchFinalized` | `batchId`, movedWei, distributor | window closed; payout claimable |
+| `BatchSubmitted` | `batchId` indexed, provider indexed, sessionCount, splitVersion | batch arrival; window anchor; `splitVersion` is the compile-time `StarsConfig.FEE_SPLIT_VERSION` (candidate split-scheme version, value 1) — not a Governor parameter version |
+| `SessionSettled` | `sessionId` indexed, provider indexed, roleBit, claimedWei, providerWei | per-session claim mark; roleBit: 1 = entry, 2 = middle, 4 = exit; `providerWei` is the role sub-split share booked to this provider |
+| `BatchSettled` | `batchId` indexed, provider indexed, providerWei, treasuryWei, validatorWei, securityWei, ecosystemWei, splitVersion | credit-only booking of the split (rounding residue in `treasuryWei`) |
+| `BatchFinalized` | `batchId` indexed, provider indexed, movedWei, distributor indexed | window closed; `movedWei` STV moved from escrow to the distributor; payout claimable |
+| `RewardsWired` / `AdapterWired` | rewardsDistributor indexed / adapter indexed | one-time owner wiring of the RewardsDistributor and the ERC-1271 adapter (`setRewards` / `setAdapter`; lifecycle events absent from the candidate catalog) |
 | `EscrowRefunded` | `escrowId`, client, amountWei | refund execution — cross-listing only: emitted by `EscrowVault.refund()` ([escrow.md §4.7](escrow.md)); Settlement emits no refund event |
+
+**No `BatchRejected` event.** The candidate `BatchRejected(batchId, reasonCode)` is **NOT
+IMPLEMENTED**: rejection is atomic by revert (`Settlement__*` custom-error selectors are the reason
+codes, [../api/errors.md](../api/errors.md)), so a rejected batch moves no funds and marks nothing
+and a corrected batch is a new submission.
 
 ### 4.9 Conservation invariants
 
@@ -147,9 +162,14 @@ sessions; conservation invariants under fuzzing
 
 ## 9. Implementation status
 
-**PROPOSED** — `Settlement` is implemented at skeleton depth in `contracts/`, exercised by the
-settlement unit suite plus the invariant and fuzz campaigns (112 tests green repo-wide); it is
-unaudited and not deployed. ERC-1271 PQ activation is **UPSTREAM DEPENDENCY**.
+**IMPLEMENTED (unaudited)** — `Settlement` is implemented at skeleton depth in
+`contracts/src/payments/Settlement.sol`, exercised by 12 unit tests
+(`contracts/test/EscrowSettlement.t.sol`, shared with EscrowVault) plus the shared invariant (8) and
+fuzz (14) campaigns; it is unaudited and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**NOT IMPLEMENTED:** a `BatchRejected` event (rejection reverts atomically), Governor-sourced split
+parameters (`StarsConfig` constants are read directly), and a dispute-resolution contract
+(`placeDisputeHold`/`releaseDisputeHold` are owner-gated placeholders on Settlement). ERC-1271 PQ
+activation is **UPSTREAM DEPENDENCY**.
 
 ## 10. Related documents
 

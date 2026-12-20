@@ -141,8 +141,25 @@ contract EscrowSettlementTest is Test {
         view
         returns (Settlement.VoucherClaim memory)
     {
+        return _signedClaimOn(settlement, c, provider, amountWei, nonce);
+    }
+
+    /// @dev Signs against a specific Settlement's EIP-712 domain (the domain
+    ///      separator binds the verifying contract, so a fresh deployment
+    ///      generation needs its own digests).
+    function _signedClaimOn(
+        Settlement target,
+        bytes32 c,
+        address provider,
+        uint256 amountWei,
+        uint256 nonce
+    )
+        internal
+        view
+        returns (Settlement.VoucherClaim memory)
+    {
         uint256 expiry = block.timestamp + 1 days;
-        bytes32 digest = settlement.voucherDigest(c, provider, amountWei, nonce, expiry);
+        bytes32 digest = target.voucherDigest(c, provider, amountWei, nonce, expiry);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(clientKey, digest);
         return Settlement.VoucherClaim({
             sessionId: c,
@@ -525,5 +542,178 @@ contract EscrowSettlementTest is Test {
         assertEq(client.balance, 10 ether);
         assertEq(address(escrow).balance, 0);
         assertEq(uint8(escrow.stateOf(escrowId)), uint8(EscrowVault.EscrowState.Refunded));
+    }
+
+    // ------------------------------------------------------------------
+    // Batch shape gates (typed size error vs. malformed batch)
+    // ------------------------------------------------------------------
+
+    /// @dev C-1: an over-MAX_BATCH batch must surface Settlement__BatchTooLarge
+    ///      (error registry code 3043) with its exact arguments instead of
+    ///      being swallowed by the generic Settlement__MalformedBatch branch,
+    ///      and the rejection books nothing.
+    function test_submit_batch_reverts_batch_too_large() public {
+        bytes32 c = circuit("too-large-batch");
+        (uint256 escrowId,) = _openEscrow(c);
+
+        uint256 max = settlement.MAX_BATCH();
+        uint256 count = max + 1;
+        // Claim content is irrelevant: the size gate runs before any per-claim
+        // verification, so zero-initialized entries are the cheapest probe.
+        bytes32[] memory sessionIds = new bytes32[](count);
+        Settlement.VoucherClaim[] memory claims = new Settlement.VoucherClaim[](count);
+        for (uint256 i = 0; i < count; ++i) {
+            sessionIds[i] = c;
+        }
+
+        vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__BatchTooLarge.selector, count, max));
+        vm.prank(pExit);
+        settlement.submitBatch(pExit, sessionIds, claims, bytes32(0));
+
+        // Nothing was booked by the rejected batch.
+        assertEq(escrow.remainingOf(escrowId), ESCROW_AMOUNT);
+        assertEq(escrow.totalClaimedWei(), 0);
+        assertFalse(settlement.sessionProviderSettled(c, pExit));
+        (uint256 nonce, uint256 amount,) = vouchers.getVoucher(c, pExit);
+        assertEq(nonce, 0);
+        assertEq(amount, 0);
+    }
+
+    /// @dev C-1: splitting the size gate out must not change the malformed-batch
+    ///      semantics — empty batches, parallel-array length mismatches, and
+    ///      claim/sessionId disagreements still revert Settlement__MalformedBatch.
+    function test_submit_batch_empty_and_length_mismatch_still_malformed() public {
+        bytes32 c = circuit("malformed-batch");
+        (uint256 escrowId,) = _openEscrow(c);
+
+        // Empty batch.
+        bytes32[] memory noSessions = new bytes32[](0);
+        Settlement.VoucherClaim[] memory noClaims = new Settlement.VoucherClaim[](0);
+        vm.expectRevert(Settlement.Settlement__MalformedBatch.selector);
+        vm.prank(pExit);
+        settlement.submitBatch(pExit, noSessions, noClaims, bytes32(0));
+
+        // sessionIds/vouchers length mismatch (within the size cap).
+        bytes32[] memory twoSessions = new bytes32[](2);
+        twoSessions[0] = c;
+        twoSessions[1] = circuit("malformed-batch-second");
+        Settlement.VoucherClaim[] memory oneClaim = new Settlement.VoucherClaim[](1);
+        oneClaim[0] = _signedClaim(c, pExit, 0.1 ether, 1);
+        vm.expectRevert(Settlement.Settlement__MalformedBatch.selector);
+        vm.prank(pExit);
+        settlement.submitBatch(pExit, twoSessions, oneClaim, bytes32(0));
+
+        // Parallel-entry disagreement: a claim's sessionId must match its own
+        // sessionIds slot (per-claim check, same typed error).
+        bytes32[] memory oneSession = new bytes32[](1);
+        oneSession[0] = c;
+        Settlement.VoucherClaim[] memory foreignClaim = new Settlement.VoucherClaim[](1);
+        foreignClaim[0] = _signedClaim(circuit("some-other-session"), pExit, 0.1 ether, 1);
+        vm.expectRevert(Settlement.Settlement__MalformedBatch.selector);
+        vm.prank(pExit);
+        settlement.submitBatch(pExit, oneSession, foreignClaim, bytes32(0));
+
+        // Nothing was booked by any of the rejected batches.
+        assertEq(escrow.remainingOf(escrowId), ESCROW_AMOUNT);
+        assertEq(escrow.totalClaimedWei(), 0);
+        assertFalse(settlement.sessionProviderSettled(c, pExit));
+    }
+
+    // ------------------------------------------------------------------
+    // Payout wiring gate (vault whose distributor was never wired)
+    // ------------------------------------------------------------------
+
+    /// @dev C-2: EscrowVault.payoutToDistributor must revert
+    ///      Escrow__RewardsNotWired (error registry code 3085) instead of paying
+    ///      address(0) — a native call to the zero address succeeds, which would
+    ///      burn the payout while paidOutWei and the terminal state commit. The
+    ///      revert must keep every bucket and the vault balance intact, and the
+    ///      same batch must finalize once the distributor wiring is completed.
+    function test_payout_to_unwired_distributor_reverts_and_keeps_state() public {
+        // Fresh deployment generation mirroring setUp, minus ONE launch-wiring
+        // call: freshVault.setRewardsDistributor(...) is never made. The
+        // Settlement side IS wired, so finalizeBatch reaches the vault payout.
+        EscrowVault freshVault = new EscrowVault(address(this));
+        Vouchers freshVouchers = new Vouchers(address(this), address(freshVault));
+        Settlement freshSettlement =
+            new Settlement(address(this), address(registry), address(freshVault), address(freshVouchers));
+        RewardsDistributor freshRewards = new RewardsDistributor(address(this));
+        freshVault.setSettlement(address(freshSettlement));
+        freshVouchers.setSettlement(address(freshSettlement));
+        freshSettlement.setRewards(address(freshRewards));
+        freshSettlement.setAdapter(address(adapter));
+        freshRewards.setSettlement(address(freshSettlement));
+        freshRewards.setPoolAddress(freshRewards.CATEGORY_TREASURY(), treasuryPool);
+        freshRewards.setPoolAddress(freshRewards.CATEGORY_VALIDATOR_REWARDS(), validatorPool);
+        freshRewards.setPoolAddress(freshRewards.CATEGORY_SECURITY_RESERVE(), securityPool);
+        freshRewards.setPoolAddress(freshRewards.CATEGORY_ECOSYSTEM(), ecosystemPool);
+        assertEq(freshVault.rewardsDistributor(), address(0)); // the unwired precondition
+
+        bytes32 c = circuit("unwired-distributor");
+        address[3] memory providers = [pEntry, pMiddle, pExit];
+        vm.prank(client);
+        freshVault.lockEscrow{value: ESCROW_AMOUNT}(c, QUOTE_HASH, providers);
+        uint256 escrowId = freshVault.escrowIdOf(c);
+        vm.prank(client);
+        freshVault.activate(escrowId);
+
+        uint256 claimWei = 0.4 ether;
+        Settlement.VoucherClaim[] memory claims = new Settlement.VoucherClaim[](1);
+        claims[0] = _signedClaimOn(freshSettlement, c, pExit, claimWei, 1);
+        bytes32[] memory sessionIds = new bytes32[](1);
+        sessionIds[0] = c;
+        vm.prank(pExit);
+        bytes32 batchId = freshSettlement.submitBatch(pExit, sessionIds, claims, bytes32(0));
+        assertEq(freshVault.remainingOf(escrowId), ESCROW_AMOUNT - claimWei); // booked, credit-only
+
+        (,,,,,,,,, uint256 settledAt,) = freshSettlement.batches(batchId);
+        vm.warp(settledAt + freshSettlement.DISPUTE_WINDOW() + 1);
+
+        // The vault payout reverts on the unwired distributor and the whole
+        // finalization unwinds (no partial payout, no distributor crediting).
+        vm.expectRevert(EscrowVault.Escrow__RewardsNotWired.selector);
+        freshSettlement.finalizeBatch(batchId);
+
+        // Nothing moved or committed: the vault still custodies every wei and
+        // the escrow is exactly as the credit-only booking left it.
+        assertEq(address(freshVault).balance, ESCROW_AMOUNT);
+        assertEq(freshVault.totalPaidOutWei(), 0);
+        assertEq(freshVault.totalClaimedWei(), claimWei);
+        assertEq(address(freshRewards).balance, 0);
+        assertEq(freshRewards.claimableOf(pExit), 0);
+        // The external getter omits the static provider array from the tuple:
+        // state, exists, client, circuitHash, quoteHash, amountWei, lockedAt,
+        // claimedTotalWei, paidOutWei, refundedWei, heldWei, activeDisputeRef.
+        (
+            EscrowVault.EscrowState recState,
+            ,
+            ,
+            ,
+            ,
+            ,
+            ,
+            uint256 recClaimedWei,
+            uint256 recPaidOutWei,
+            uint256 recRefundedWei,
+            ,
+        ) = freshVault.escrows(escrowId);
+        assertEq(uint8(recState), uint8(EscrowVault.EscrowState.Active));
+        assertEq(recClaimedWei, claimWei);
+        assertEq(recPaidOutWei, 0);
+        assertEq(recRefundedWei, 0);
+        assertEq(freshVault.remainingOf(escrowId), ESCROW_AMOUNT - claimWei);
+        (,,,,,,,,,, bool finalized) = freshSettlement.batches(batchId);
+        assertFalse(finalized);
+
+        // Completing the launch wiring unblocks the SAME batch: the revert left
+        // no half-finalized state behind (happy path preserved).
+        freshVault.setRewardsDistributor(address(freshRewards));
+        freshSettlement.finalizeBatch(batchId);
+        assertEq(address(freshRewards).balance, 0.247 ether);
+        assertEq(freshVault.totalPaidOutWei(), 0.247 ether);
+        assertEq(address(freshVault).balance, ESCROW_AMOUNT - 0.247 ether);
+        assertEq(freshVault.remainingOf(escrowId), ESCROW_AMOUNT - 0.247 ether);
+        assertEq(uint8(freshVault.stateOf(escrowId)), uint8(EscrowVault.EscrowState.Settled));
+        assertEq(freshRewards.claimableOf(pExit), 0.187 ether);
     }
 }

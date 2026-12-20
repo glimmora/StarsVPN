@@ -95,6 +95,7 @@ contract EscrowVault is Pausable, ReentrancyGuard {
     error Escrow__NotSettlement(address caller);
     error Escrow__SettlementAlreadyWired();
     error Escrow__RewardsAlreadyWired();
+    error Escrow__RewardsNotWired();
     error Escrow__WiringZeroAddress();
     error Escrow__HoldAlreadyActive(uint256 escrowId, bytes32 disputeRef);
     error Escrow__HoldMismatch(uint256 escrowId, bytes32 disputeRef);
@@ -297,6 +298,10 @@ contract EscrowVault is Pausable, ReentrancyGuard {
      * @notice Pays a previously booked claim out to the rewards distributor.
      *         Callable only by Settlement at batch finalization (dispute
      *         window closed). Decrements the claimed bucket and moves STV.
+     * @dev Reverts Escrow__RewardsNotWired (error registry code 3085) when no
+     *      distributor has been wired, BEFORE any state change: a native call
+     *      to address(0) succeeds silently, so without this gate the payout
+     *      would be burned while paidOutWei and the terminal state commit.
      */
     function payoutToDistributor(uint256 escrowId, uint256 amountWei) external onlySettlement nonReentrant {
         EscrowRecord storage e = escrows[escrowId];
@@ -304,12 +309,15 @@ contract EscrowVault is Pausable, ReentrancyGuard {
         if (e.paidOutWei + amountWei > e.claimedTotalWei) {
             revert Escrow__InsufficientRemaining(escrowId, amountWei, e.claimedTotalWei - e.paidOutWei);
         }
+        address distributor = rewardsDistributor;
+        // Wiring gate before the effects (checks-effects-interactions): an
+        // unwired distributor must never be paid — address(0) accepts STV.
+        if (distributor == address(0)) revert Escrow__RewardsNotWired();
         e.paidOutWei += amountWei;
         totalPaidOutWei += amountWei;
         if (e.claimedTotalWei == e.paidOutWei && e.heldWei == 0) {
             e.state = EscrowState.Settled;
         }
-        address distributor = rewardsDistributor;
         emit EscrowPaidOut(escrowId, distributor, amountWei);
         (bool success, ) = distributor.call{value: amountWei}("");
         if (!success) revert Escrow__TransferFailed();

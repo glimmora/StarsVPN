@@ -323,6 +323,13 @@ contract Settlement is Pausable, ReentrancyGuard {
      *         marks (session, provider) pairs settled, books the escrow claims,
      *         and emits BatchSubmitted / SessionSettled / BatchSettled.
      *         A rejected batch reverts atomically and marks nothing.
+     * @dev Rejection is typed and ordered: a batch above MAX_BATCH reverts
+     *      Settlement__BatchTooLarge(count, MAX_BATCH) (error registry code
+     *      3043) — the size gate runs BEFORE the shape checks so SDKs can
+     *      always decode the size error; an empty batch, a sessionIds/vouchers
+     *      length mismatch, or a claim whose sessionId disagrees with its
+     *      parallel sessionIds entry reverts Settlement__MalformedBatch (code
+     *      3042).
      * @dev Idempotency: the batchId is the keccak256 content hash of the
      *      submission; re-submitting an executed batch reverts
      *      Settlement__BatchAlreadyExecuted, and a settled (session, provider)
@@ -345,7 +352,11 @@ contract Settlement is Pausable, ReentrancyGuard {
         if (msg.sender != provider) revert Settlement__NotSubmitter(msg.sender, provider);
         if (!registry.isActiveProvider(provider)) revert Settlement__ProviderNotActive(provider);
         uint256 count = sessionIds.length;
-        if (count == 0 || count != vouchers.length || count > MAX_BATCH) {
+        // Size gate first: an over-MAX_BATCH batch must surface its own typed
+        // error (Settlement__BatchTooLarge, code 3043) rather than being
+        // swallowed by the generic malformed-batch branch below.
+        if (count > MAX_BATCH) revert Settlement__BatchTooLarge(count, MAX_BATCH);
+        if (count == 0 || count != vouchers.length) {
             revert Settlement__MalformedBatch();
         }
         if (adapter == address(0)) revert Settlement__AdapterNotWired();

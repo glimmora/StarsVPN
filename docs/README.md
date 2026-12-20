@@ -118,7 +118,8 @@ flowchart LR
 ### blockchain/ — L1 chain configuration and mechanics
 
 - [Overview](blockchain/overview.md) · [L1 deployment](blockchain/l1-deployment.md) ·
-  [Genesis](blockchain/genesis.md) · [Subnet-EVM](blockchain/subnet-evm.md)
+  [Genesis](blockchain/genesis.md) · [Genesis configuration](blockchain/genesis-config.md) ·
+  [Subnet-EVM](blockchain/subnet-evm.md)
 - [Native STV](blockchain/native-stv.md) · [Gas and fees](blockchain/gas-and-fees.md) ·
   [Consensus](blockchain/consensus.md)
 - [Validator manager](blockchain/validator-manager.md) · [P-Chain](blockchain/p-chain.md) ·
@@ -264,6 +265,7 @@ flowchart LR
 
 - [Installation](operations/installation.md) ·
   [L1 deployment](operations/l1-deployment.md) ·
+  [Local L1 devnet](operations/local-l1.md) ·
   [Validator installation](operations/validator-installation.md) ·
   [Provider installation](operations/provider-installation.md)
 - [Configuration](operations/configuration.md) ·

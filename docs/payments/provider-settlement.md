@@ -50,9 +50,10 @@ batches whose size caps are shared with accounting ([../contracts/accounting.md]
 3. **Escrow balance checks:** per-session claim totals covered by the session's locked escrow; the
    batch total covered by aggregate escrow.
 
-Rejection reverts atomically — the skeleton declares no `BatchRejected` event; rejection surfaces
-as Settlement__* revert errors, so a rejected batch moves no funds and marks nothing, and a
-corrected batch is a new submission.
+Rejection reverts atomically — there is **no `BatchRejected` event** (the candidate event is NOT
+IMPLEMENTED); the `Settlement__*` custom-error selector in the reverted transaction is the reason
+code ([../api/errors.md](../api/errors.md)), so a rejected batch moves no funds and marks nothing,
+and a corrected batch is a new submission.
 
 ### 4.3 Idempotency
 
@@ -67,9 +68,10 @@ Each settled batch total splits: providers **85%** (role sub-split from the rece
 middle 25% / exit 55% of the provider share), treasury **7%**, validator rewards **3%**, security
 reserve **3%**, ecosystem **2%** — computed in wei, with each split's rounding residue credited to
 the treasury (candidate policy, chosen for determinism). The candidate split version
-(`splitVersion`) is recorded on every batch event; settled history is never recomputed. Two-hop circuits leave a middle share
-unattributed — its redistribution or refund is an open question for governance before mainnet
-([../contracts/rewards.md](../contracts/rewards.md) §7).
+(`splitVersion`, the compile-time `StarsConfig.FEE_SPLIT_VERSION` — not a Governor parameter
+version) is recorded on every batch event; settled history is never recomputed. Two-hop circuits
+leave a middle share unattributed — its redistribution or refund is an open question for governance
+before mainnet ([../contracts/rewards.md](../contracts/rewards.md) §7).
 
 ### 4.5 Dispute window before payout
 
@@ -132,9 +134,12 @@ disputes blocking affected sessions; gas per maximal batch
 
 ## 9. Implementation status
 
-**PROPOSED** — settlement is implemented at skeleton depth in `contracts/`, with the unit,
-invariant, and fuzz suites green ([SPEC-CANON.md §0](../../SPEC-CANON.md)); it is unaudited and
-not deployed. ERC-1271 PQ activation: **UPSTREAM DEPENDENCY**.
+**IMPLEMENTED (unaudited)** — batch settlement is implemented at skeleton depth in
+`contracts/src/payments/Settlement.sol` (with `Vouchers` and `EscrowVault`), exercised by the 12-test
+`EscrowSettlement.t.sol` unit suite plus the shared invariant (8) and fuzz (14) campaigns
+([SPEC-CANON.md §0](../../SPEC-CANON.md)); it is unaudited and not deployed. NOT IMPLEMENTED: a
+`BatchRejected` event (atomic revert instead), Governor-sourced split/window parameters, and the
+Disputes contract that would block finalization. ERC-1271 PQ activation: **UPSTREAM DEPENDENCY**.
 
 ## 10. Related documents
 

@@ -39,20 +39,28 @@ receipts (ML-DSA-65 node identity) that pair with the final voucher at settlemen
 `CLASSICAL` (EOA ECDSA, labeled quantum-vulnerable), `HYBRID`, or `POST-QUANTUM SMART ACCOUNT`
 (ERC-1271 via the adapter, [quill-integration.md](quill-integration.md)).
 
-### 4.2 Voucher format (candidate v1)
+### 4.2 Voucher format (implemented tuple; candidate v1 additions marked)
 
-`(sessionId, provider, cumulativeAmount, nonce, expiry, pricingVersion, suiteId)` plus the
-client's signature over the keccak256 encoding:
+**Implemented tuple (six fields)** — the EIP-712 `Voucher(...)` struct hash that
+`Settlement.voucherDigest()` encodes and the client signs:
+
+`(sessionId, provider, cumulativeAmountWei, nonce, expiry, pricingVersion)`
 
 - `sessionId` — the session binding: the circuit hash stored in the escrow record
   ([escrow.md](escrow.md) §4.2);
 - `provider` — the provider hop's identity address;
-- `cumulativeAmount` — wei, monotonically non-decreasing per (session, provider);
+- `cumulativeAmountWei` — wei, monotonically non-decreasing per (session, provider);
 - `nonce` — strictly increasing sequence per (session, provider); the "version" of the running
   total;
-- `expiry` — block/timestamp after which an unclaimed voucher is dead (bounded dispute surface);
-- `pricingVersion` / `suiteId` — format agility per ADR-0018, so signature suites can migrate
-  (e.g., a CLASSICAL payer migrating to a Quill smart account) without redesign.
+- `expiry` — block timestamp after which an unclaimed voucher is dead (bounded dispute surface);
+- `pricingVersion` — a compile-time constant (`Settlement.PRICING_VERSION = 1`) bound into the digest,
+  **not** a client-supplied field; it fixes the signed-encoding shape, not a Governor parameter.
+
+The digest is wrapped in the Settlement EIP-712 domain (`StarsVPN-Settlement`, chain id, verifying
+contract), so a voucher is invalid cross-chain and cross-contract. **Candidate, NOT in the implemented
+tuple:** a `suiteId` field for format agility per ADR-0018 (signature-suite migration without
+redesign) — adding it is a digest-shape change that requires a new contract generation; wallet-tier
+routing happens at verification time (EOA `ecrecover` vs ERC-1271 adapter) instead.
 
 ### 4.3 Last-valid-wins semantics
 
@@ -95,12 +103,19 @@ maximum claim is the highest voucher it holds.
 ### 4.7 Role of the contract & events catalog
 
 The happy path has **zero on-chain voucher transactions** — vouchers live in the control plane
-and are verified on-chain only when consumed as evidence. The `Vouchers` contract is the shared
-verification standard (signature checks, nonce/cap rules) used by settlement and disputes; whether
-it is a library or a deployed verifier is an implementation-review choice (candidate: library +
-settlement-inline checks). Events, candidate: `VoucherEvidenceRegistered(escrowId, provider,
-disputeId)` — only when a voucher is entered as dispute evidence; no per-voucher events by
-design (no per-session on-chain rows).
+and are verified on-chain only when consumed as evidence. In the skeleton the `Vouchers` contract is a
+deployed state contract (not a library): `recordVoucher(sessionId, provider, nonce,
+cumulativeAmountWei, expiry)` is callable by Settlement only, enforces the nonce/monotonicity/expiry
+rules, stores the highest voucher per (session, provider), and returns the escrow-cap check as a
+bool for Settlement to police (`Settlement__VoucherOverCap`).
+
+Events, implemented: `VoucherAuthorized(sessionId indexed, provider indexed, nonce,
+cumulativeAmountWei)` — emitted by `recordVoucher` when Settlement consumes the **final** voucher of a
+(session, provider) chain: exactly one emission per settled claim, never per incremental off-chain
+voucher (see [../api/events.md](../api/events.md) §4.5); plus the one-time `SettlementWired(settlement)`
+wiring event. The candidate `VoucherEvidenceRegistered(escrowId, provider, disputeId)` — a voucher
+entered as dispute evidence — is **NOT IMPLEMENTED**; no dispute-path consumer exists, and no
+per-session usage rows are written (only the highest voucher per claim).
 
 ## 5. Dependencies
 
@@ -133,8 +148,12 @@ data written on-chain only in the dispute path)
 ## 9. Implementation status
 
 **IMPLEMENTED (unaudited)** — the `Vouchers` state contract is implemented at skeleton depth in
-`contracts/` with its own 14-test unit suite; no client signs vouchers today; the code is
-unaudited and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+`contracts/src/payments/Vouchers.sol` with its own 14-test unit suite
+(`contracts/test/Vouchers.t.sol`) plus the shared invariant (8) and fuzz (14) campaigns (nonce
+monotonicity and expiry are fuzzed); no client signs vouchers today; the code is unaudited and
+undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)). **NOT IMPLEMENTED:** the candidate `suiteId`
+voucher field (the signed tuple has six fields, §4.2) and the dispute-evidence event
+`VoucherEvidenceRegistered` (§4.7).
 
 ## 10. Related documents
 

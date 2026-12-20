@@ -26,9 +26,10 @@ the official ML-DSA precompile ships (ava-labs/libevm PR #329 — UPSTREAM DEPEN
 verification is not active anywhere, and StarsVPN builds only upgrade-ready adapters with honest
 labels (ADR-0007).
 
-**Status honesty up front: the adapter contracts are PROPOSED; the ML-DSA precompile is an
-UPSTREAM DEPENDENCY and is not active. Nothing in this document is running on any network, and no
-experimental fork will be deployed to make it run "early".**
+**Status honesty up front: the `ERC1271Adapter` is IMPLEMENTED at skeleton depth (unaudited,
+undeployed) with a dedicated unit suite; the ML-DSA precompile is an UPSTREAM DEPENDENCY and is not
+active. Nothing in this document is running on any network, and no experimental fork will be
+deployed to make it run "early".**
 
 ## 4. Design
 
@@ -42,9 +43,14 @@ experimental fork will be deployed to make it run "early".**
 | Verifier registration ([zk-verification.md](zk-verification.md)) | same dual path | rare operations |
 
 Every acceptance records which path authorized the action (tier + algorithm) in events, so
-authorization provenance is reconstructable after the fact.
+authorization provenance is reconstructable after the fact. **NOT IMPLEMENTED:** the adapter is a
+pure `view` gate that returns a `bool` and emits nothing; no consumer emits a provenance event
+today ([../api/events.md](../api/events.md) §4.10). The implemented acceptance surface is narrower
+than the table: Settlement verifies final voucher signatures through `verify()` and EscrowVault
+locks without a signature (the lock transaction itself is the client's authorization); the admin
+and verifier-registration rows await the multisig and registry contracts.
 
-### 4.2 Adapter contract shape (candidate)
+### 4.2 Adapter contract shape (implemented)
 
 Consumers depend on one narrow function; the adapter routes:
 
@@ -72,6 +78,14 @@ Routing rules:
    error rather than downgrading ([../quill/erc1271.md](../quill/erc1271.md) §4.3). Fallback is
    per-configuration and per-operation, never a silent global behavior.
 
+Implemented routing (`contracts/src/quill/ERC1271Adapter.sol`): a zero `account` returns `false`;
+contract accounts are queried via a `try`/`catch` `staticcall` to `isValidSignature(hash, signature)`
+and accepted only on the exact `0x1626ba7e` magic value (reverting or non-conforming accounts return
+`false`, the hash and signature are forwarded unchanged); EOA accounts accept exactly 65-byte
+ECDSA signatures and compare `ecrecover(hash, v, r, s)` to `account`. The gate never re-hashes its
+input. PQ-required configuration flags (rule 3) are NOT IMPLEMENTED — the adapter has no tier
+notion until the precompile ships.
+
 ### 4.3 Replay protection (consumer-enforced)
 
 Every accepted authorization is bound to:
@@ -79,10 +93,16 @@ Every accepted authorization is bound to:
 1. **Chain ID** — the StarsVPN L1 (`42661`, candidate) inside the EIP-712 domain, blocking
    cross-chain replay.
 2. **Account nonces** — per-account, per-operation-class, monotonic, incremented on acceptance.
+   **NOT IMPLEMENTED as an adapter-level nonce:** on the implemented path, replay protection comes
+   from the per-(session, provider) voucher nonce enforced by `Vouchers.recordVoucher`
+   ([micropayments.md](micropayments.md) §4.4), not from a per-account counter in the gate.
 3. **Domain separation** — a distinct EIP-712 domain per operation class (settlement vs session
-   vs admin): a signature over one class is structurally invalid for another.
+   vs admin): a signature over one class is structurally invalid for another. **Implemented** for
+   settlement vouchers: `Settlement.voucherDigest()` hashes the `Voucher(...)` typehash under the
+   `StarsVPN-Settlement` domain and passes only that typed digest to the gate.
 4. **Classical/PQ separation** — classical and PQ authorization domains never overlap; a classical
-   signature is never valid in a PQ-required path and vice versa.
+   signature is never valid in a PQ-required path and vice versa. Deferred to precompile activation
+   (no PQ path exists yet).
 
 ### 4.4 What changes when the ML-DSA precompile ships
 
@@ -117,8 +137,9 @@ adds no cryptography of its own anywhere in the path.
 
 ## 7. Limitations
 
-Until the precompile ships, only the classical EOA path could actually execute, and no production
-deployment exists to exercise even that. ML-DSA verification gas, formats, and parameter-set
+Until the precompile ships, only the classical EOA path and the ERC-1271 magic-value path (any
+conforming smart account, such as a Safe) can actually execute, and no production deployment exists
+to exercise either outside the unit suite. ML-DSA verification gas, formats, and parameter-set
 support are unknown until the official release — all such numbers are upstream facts to be
 measured, not designed.
 
@@ -132,11 +153,16 @@ adapter conformance before and after activation rehearsal on isolated devnets
 
 ## 9. Implementation status
 
-**PARTIALLY IMPLEMENTED (unaudited)** — the `ERC1271Adapter` is implemented at skeleton depth with
-a 14-test unit suite and is exercised on every settlement signature verification; the consumer
-contracts remain designs, nothing is deployed or audited, and the PQ answering path stays an
-**UPSTREAM DEPENDENCY** (official ML-DSA precompile, ava-labs/libevm PR #329): until it ships, no
-StarsVPN surface claims ML-DSA account verification is active.
+**PARTIALLY IMPLEMENTED (unaudited)** — the `ERC1271Adapter` is implemented at skeleton depth in
+`contracts/src/quill/ERC1271Adapter.sol` with a dedicated 14-test unit suite
+(`contracts/test/ERC1271Adapter.t.sol`: EOA-path vectors, exact magic-value acceptance/rejection on
+the contract path, reverting and static-violating accounts, digest non-rehashing, and a smart-account
+client settling through Settlement), and it is wired into every settlement signature verification.
+**NOT IMPLEMENTED:** the authorization-provenance event (the adapter emits nothing), per-account
+adapter nonces, PQ-required configurations, and the admin/verifier-registration acceptance rows
+(§4.1). Nothing is deployed or audited, and the PQ answering path stays an **UPSTREAM DEPENDENCY**
+(official ML-DSA precompile, ava-labs/libevm PR #329): until it ships, no StarsVPN surface claims
+ML-DSA account verification is active.
 
 ## 10. Related documents
 

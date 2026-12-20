@@ -42,10 +42,16 @@ stateDiagram-v2
   DisputeHold --> Refunded: ruling releases
 ```
 
-- **Lock on quote authorization:** `lock(...)` is `payable` with the client's stated budget; it
-  stores the quote hash, the per-hop allocation implied by the quote, and the circuit-hash
-  session binding; it reverts on amount = 0, on an unknown quote hash version, or if any hop is
-  ineligible at lock time ([marketplace.md](marketplace.md) §4.1).
+- **Lock on quote authorization (implemented name `lockEscrow`):**
+  `lockEscrow(bytes32 circuitHash, bytes32 quoteHash, address[3] calldata providers)` is `payable`
+  with the client's stated budget and returns the `escrowId`; it stores the quote hash, the three hop
+  addresses, and the circuit-hash session binding. **Actual revert set:** `Escrow__ZeroAmount` (value
+  0), `Escrow__ZeroProvider(index)` (a zero-address hop), `Escrow__SessionAlreadyFunded` (duplicate
+  circuit hash, [../api/errors.md](../api/errors.md) code 3001), plus the `Pausable` pause guard
+  (pause halts new locks only). **NOT WIRED in the skeleton:** the quote-hash version check (the
+  hash is bound as given, not validated against Marketplace) and the lock-time eligibility re-check
+  ([marketplace.md](marketplace.md) §4.1) — eligibility is re-checked at settlement
+  (`Settlement__ProviderNotActive`) and remains a candidate lock-time policy.
 - **Active:** the circuit runs under the budget; per-hop usage consumes the allocation via
   vouchers ([micropayments.md](micropayments.md)) — off-chain until settlement.
 - **Terminal states:** a session ends **Settled** (claims paid by [settlement.md](settlement.md)
@@ -95,7 +101,7 @@ invariant; escrow can only move STV, never create it ([overview.md](overview.md)
 
 ### 4.6 Reentrancy protection notes
 
-All value-moving externals (`lock`, `refund`, settlement draws, dispute executions) are
+All value-moving externals (`lockEscrow`, `refund`, settlement draws, `payoutToDistributor`, dispute executions) are
 `nonReentrant`; state updates and events precede the value transfer
 (checks-effects-interactions); the settlement/dispute callers are fixed at construction
 (trusted-interface whitelist, themselves immutable); transfers use the minimum call surface with
@@ -108,7 +114,10 @@ no unbounded forwarding gas. These notes expand in [security.md](security.md).
 `EscrowPaidOut(escrowId, distributor, amountWei)`,
 `EscrowUnclaimedReturned(escrowId, batchId, amountWei)`,
 `EscrowRefunded(escrowId, client, amountWei)`, `EscrowDisputed(escrowId, disputeRef, amountWei)`,
-`EscrowHoldReleased(escrowId, disputeRef, amountWei)`. Every event is emitted by `EscrowVault`
+`EscrowHoldReleased(escrowId, disputeRef, amountWei)`, plus the one-time wiring events
+`SettlementWired(settlement)` and `RewardsDistributorWired(distributor)` (emitted by `setSettlement`
+/ `setRewardsDistributor`, lifecycle events absent from the candidate catalog) and the inherited
+`Pausable` pair `Paused(account)`/`Unpaused(account)`. Every event is emitted by `EscrowVault`
 itself (single-emitter rule, [events.md §4.10](../api/events.md)); events carry amounts and
 hashes only — never route, destination, or usage rows.
 
@@ -141,9 +150,14 @@ all value paths; pause policy (timed-out refunds still executable); idempotent s
 
 ## 9. Implementation status
 
-**IMPLEMENTED (unaudited)** — `EscrowVault` is implemented at skeleton depth in `contracts/`,
-exercised by the settlement unit suite plus the invariant and fuzz campaigns; it is unaudited and
-undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — `EscrowVault` is implemented at skeleton depth in
+`contracts/src/payments/EscrowVault.sol`, exercised by 12 unit tests
+(`contracts/test/EscrowSettlement.t.sol`, shared with Settlement) plus the shared invariant (8) and
+fuzz (14) campaigns (per-escrow and global conservation, refund-never-pausable); it is unaudited and
+undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)). **NOT IMPLEMENTED:** the lock-time eligibility
+re-check and quote-hash validation (§4.1), the two-timer refund policy (§4.4), per-hop allocations
+(the vault holds one amount per escrow), and a dispute-resolution contract (`disputeHold`/
+`releaseHold` are Settlement-gated primitives).
 
 ## 10. Related documents
 

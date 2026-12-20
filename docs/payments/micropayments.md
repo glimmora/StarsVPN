@@ -35,18 +35,25 @@ can always raise its authorization, never lower it. The happy path has **zero on
 transactions**: vouchers are verified on-chain only when consumed as settlement or dispute
 evidence.
 
-### 4.2 Voucher format (candidate v1)
+### 4.2 Voucher format (implemented tuple)
+
+The client signs the EIP-712 typed digest of a six-field `Voucher(...)` struct
+(`Settlement.voucherDigest()`); the implemented fields are:
 
 | Field | Meaning |
 |---|---|
 | `sessionId` | circuit hash stored in the escrow record — the session binding |
 | `provider` | the provider hop's identity address |
-| `cumulativeAmount` | wei, monotonically non-decreasing per (session, provider) |
+| `cumulativeAmountWei` | wei, monotonically non-decreasing per (session, provider) |
 | `nonce` | strictly increasing sequence per (session, provider) — the "version" of the running total |
 | `expiry` | deadline after which an unclaimed voucher is dead |
-| `pricingVersion` | pricing table in effect (quote provenance) |
-| `suiteId` | cryptographic suite identifier (ADR-0018 — signature migration without redesign) |
-| signature | the client's credential over the keccak256/EIP-712 encoding: ECDSA, or ERC-1271 for smart-account wallets |
+| `pricingVersion` | compile-time constant (`Settlement.PRICING_VERSION = 1`) bound into the digest — fixes the encoding shape, not a client-chosen value |
+| signature | the client's credential over the EIP-712 digest: 65-byte ECDSA for EOAs, or ERC-1271 for smart-account wallets |
+
+**NOT in the implemented tuple:** the candidate `suiteId` field (cryptographic suite identifier per
+ADR-0018, for signature migration without redesign). Wallet-tier routing happens at verification time
+— `ecrecover` or the ERC-1271 adapter — rather than through a signed suite identifier; adding
+`suiteId` would change the digest shape and require a new contract generation.
 
 ### 4.3 Last-valid-wins
 
@@ -130,8 +137,11 @@ only in the dispute path) ([../testing/payment-testing.md](../testing/payment-te
 
 ## 9. Implementation status
 
-**PROPOSED** — voucher verification exists only as interface-level skeletons in `contracts/`; no
-client signs vouchers today; unimplemented, unaudited, undeployed
+**IMPLEMENTED (unaudited)** — the `Vouchers` state contract (`contracts/src/payments/Vouchers.sol`)
+records the final voucher per (session, provider) during settlement and emits `VoucherAuthorized`
+once per settled claim; it has a 14-test unit suite (`Vouchers.t.sol`) plus nonce-monotonicity and
+expiry fuzzing in the shared campaigns. No client signs vouchers today; the `suiteId` field and the
+dispute-evidence path are NOT IMPLEMENTED; unaudited, undeployed
 ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents

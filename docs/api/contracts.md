@@ -10,7 +10,7 @@ discipline that governs every value-moving function, and how ABIs are published 
 
 ## 2. Scope
 
-Interface-level map only. Per-contract design, invariants, and event catalogs live in
+ABI-level map only. Per-contract design, invariants, and event catalogs live in
 [../contracts/](../contracts/overview.md); events are tabulated in [events.md](events.md);
 transport is [rpc.md](rpc.md).
 
@@ -29,16 +29,21 @@ the lifetime of its deployment.
 | Contract | Responsibility | Design doc |
 |---|---|---|
 | `ProviderRegistry` | provider identity, roles, endpoint commitments, capacity, prices, geo/AS tags, lifecycle | [../contracts/provider-registry.md](../contracts/provider-registry.md) |
-| `ProviderStaking` | stake tiers, role floors (exit highest), lock/unbond/withdraw, evidence-based slash entry | [../contracts/provider-staking.md](../contracts/provider-staking.md) |
+| `ProviderStaking` | stake tiers, role floors (exit highest), lock/unbond/withdraw; no slashing entry point exists (error code 3004 is RESERVED) | [../contracts/provider-staking.md](../contracts/provider-staking.md) |
 | `Marketplace` | eligibility views, route quotation composition, policy filters (read-mostly) | [../contracts/marketplace.md](../contracts/marketplace.md) |
 | `EscrowVault` (working name `Escrow`) | session escrow lock/activate/refund/hold lifecycle | [../contracts/escrow.md](../contracts/escrow.md) |
-| `Vouchers` | verification standard for incrementally signed client vouchers (candidate: library, not standalone) | [../contracts/micropayments.md](../contracts/micropayments.md) |
+| `Vouchers` | state contract recording the final voucher per (session, provider) during settlement (Settlement-only writer) | [../contracts/micropayments.md](../contracts/micropayments.md) |
 | `Settlement` | idempotent batch verification, split, dispute window, finalization | [../contracts/settlement.md](../contracts/settlement.md) |
 | `RewardsDistributor` (implements `ProviderRewards`) | claimable balances, pull-based `claim`, pool shares | [../contracts/rewards.md](../contracts/rewards.md) |
-| `Treasury` | genesis pool + fee share, timelocked releases and spends | [../contracts/treasury.md](../contracts/treasury.md) |
-| `StarsGovernor` (+ timelock) | versioned parameter registry, multisig administration, scoped pause | [../contracts/governance.md](../contracts/governance.md) |
-| `ERC1271Adapter` (`ISignatureGate`) | EOA ECDSA + ERC-1271 smart-account signature verification | [../contracts/quill-integration.md](../contracts/quill-integration.md) |
-| `IZKVerifierRegistry` | statement-type → verifier binding, governed rotation | [../contracts/zk-verification.md](../contracts/zk-verification.md) |
+| `Treasury` | genesis pool + fee share, owner-queued timelocked withdrawals; no release schedule and no pause surface | [../contracts/treasury.md](../contracts/treasury.md) |
+| `StarsGovernor` | versioned parameter registry (queue → delay → execute), scoped pause flags, lapse; single owner stands in for the multisig; no consumer reads it yet | [../contracts/governance.md](../contracts/governance.md) |
+| `ERC1271Adapter` (`ISignatureGate`) | EOA ECDSA + ERC-1271 smart-account signature verification (magic-value exact) | [../contracts/quill-integration.md](../contracts/quill-integration.md) |
+| `IZKVerifierRegistry` / `IZKVerifier` | **interface only** (`contracts/src/interfaces/IZKVerifier.sol`): statement-type → verifier binding is a declared shape; no registry contract exists | [../contracts/zk-verification.md](../contracts/zk-verification.md) |
+
+Also declared and not in the candidate inventory: the `StarsConfig` constant library, the `Pausable`
+and `Ownable2Step`/`ReentrancyGuard` primitives (each `Pausable` contract emits `Paused`/`Unpaused`),
+and the one-time wiring events each contract emits (`StakingWired`, `SettlementWired`,
+`RewardsWired`, `AdapterWired`, `RewardsDistributorWired`, `PoolWired`) — see [events.md](events.md).
 
 The upstream ValidatorManager / native staking manager (ACP-99, pinned `icm-contracts`) is on the
 chain but is upstream software with its own interface — out of scope here
@@ -46,15 +51,15 @@ chain but is upstream software with its own interface — out of scope here
 layer ([../contracts/disputes.md](../contracts/disputes.md)) completes the settlement path; its
 surface is finalized at implementation review alongside those contracts.
 
-### 4.2 Key functions by role (candidate names)
+### 4.2 Key functions by role (implemented names)
 
 **Clients** — wallet in hand, paying for service:
 
-| Function (candidate name) | Contract | Notes |
+| Function | Contract | Notes |
 |---|---|---|
-| quote views (`eligibleByRole`, `filterByCountry/City/ExitIp/Capacity`, quote composition) | Marketplace | pure, paginated reads; no per-request state ([../contracts/marketplace.md](../contracts/marketplace.md) §4.3) |
-| `lock(...)` — `payable` | EscrowVault | budget in STV; binds quote hash + circuit hash; reverts on zero/duplicate/ineligible |
-| `refund()` | EscrowVault | permissionless after the applicable timeout |
+| quote views (`isEligible`, `eligibleByRole`, `filterByCountry`, `filterByCapacity`, `quote`, `composeQuote`) | Marketplace | pure, paginated reads (`MAX_PAGE` = 100); no per-request state; the candidate city and exact-exit-IP filters are NOT IMPLEMENTED ([../contracts/marketplace.md](../contracts/marketplace.md) §4.3) |
+| `lockEscrow(bytes32 circuitHash, bytes32 quoteHash, address[3] calldata providers) returns (uint256 escrowId)` — `payable` | EscrowVault | budget in STV; binds quote hash + circuit hash + the three hops; reverts `Escrow__ZeroAmount`, `Escrow__ZeroProvider(index)`, `Escrow__SessionAlreadyFunded` (code 3001); no lock-time eligibility re-check |
+| `activate(escrowId)` / `refund(escrowId)` | EscrowVault | client-only activation; permissionless refund `LOCK_TIMEOUT` (7 days) after lock, never pausable |
 | voucher signing | off-chain (EIP-712) | never a transaction on the happy path |
 | `claim()` | RewardsDistributor | pull-based payout |
 | dispute filing (evidence classes) | Settlement/Disputes path | client of a session may dispute ([../contracts/disputes.md](../contracts/disputes.md) §4.1) |
@@ -64,8 +69,8 @@ surface is finalized at implementation review alongside those contracts.
 | Function | Contract | Notes |
 |---|---|---|
 | `register` / role updates / endpoint commitment / capacity / prices / geo tags / payout address | ProviderRegistry | self-gated (`msg.sender`), rate-limited |
-| `lock(uint256 tier)` — `payable`, tier top-up, `requestUnbond()`, `withdraw()` | ProviderStaking | exact-tier value; two-step unbonding |
-| `submitBatch(claims)` / finalize | Settlement | own claims only; idempotent per batch ID |
+| `lock(uint8 tier)` — `payable` (also the tier top-up path), `initiateUnbonding()`, `withdraw()`, `setPayoutAddress(newPayout)` | ProviderStaking | exact-tier value; two-step unbonding (`UNBOND_DELAY` = 14 days); no slashing entry point |
+| `submitBatch(address provider, bytes32[] calldata sessionIds, VoucherClaim[] calldata vouchers, bytes32 receiptsRoot) returns (bytes32 batchId)` / `finalizeBatch(batchId)` | Settlement | `msg.sender == provider`, own claims only, `MAX_BATCH` = 64; idempotent per content-hash batch ID; rejection reverts atomically (no `BatchRejected` event) |
 | `claim()` | RewardsDistributor | role-sub-split balances |
 | receipts | off-chain | ML-DSA-65 node identity; never an on-chain write |
 
@@ -73,10 +78,10 @@ surface is finalized at implementation review alongside those contracts.
 
 | Function | Contract | Notes |
 |---|---|---|
-| parameter queue/cancel/execute | StarsGovernor | versioned registry; consumers record the version used |
-| scoped pause (`MARKETPLACE`/`ESCROW`/`SETTLEMENT`) | StarsGovernor | bounded, auto-lapses; refunds stay permissionless |
-| verifier `register(statementType, verifier)` | IZKVerifierRegistry | timelocked rotation |
-| release/spend scheduling and execution | Treasury | propose → delay → execute |
+| `setParameter(key, value)` / `cancelParameter(key)` (owner) → `executeParameter(key)` (permissionless after `PARAM_CHANGE_DELAY`) | StarsGovernor | versioned registry emitting `ParameterQueued`/`ParameterCanceled`/`ParameterChanged`; no consumer reads parameters yet |
+| scoped pause: `pause(bool marketplace, bool escrow, bool settlement)` / `unpause(...)` (owner), `lapsePause(scope)` (permissionless) | StarsGovernor | emits `ContractPaused`/`ContractUnpaused`/`PauseLapsed`; bounded by `PAUSE_MAX_DURATION`; flags are not yet consumed — EscrowVault/Settlement enforce their own owner-gated `pause()` |
+| verifier `registerVerifier(statementType, verifier)` | IZKVerifierRegistry | **interface only — NOT IMPLEMENTED** (no registry contract, no `VerifierRegistered` event) |
+| `requestWithdrawal(to, amountWei)` / `cancelWithdrawal(id)` (owner) → `executeWithdrawal(id)` (permissionless after `WITHDRAWAL_DELAY`); `claimFeeShare(rewardsDistributor)` | Treasury | propose → delay → execute; no release schedule, no pause |
 
 ### 4.3 Native-STV payable semantics
 
@@ -107,13 +112,15 @@ Quill upstream release for the PQ answering path of the adapter seam.
 
 Access-control matrix of [../contracts/security.md](../contracts/security.md) §4.2 holds: clients
 move only their escrow; providers only their data and stake; only Settlement credits rewards; only
-the timelocked multisig changes parameters. Function names above are candidate signatures from the
-design documents — the audited ABI is authoritative once `contracts/` implements it.
+the timelocked multisig changes parameters. Function names above are transcribed from the
+implemented `contracts/` ABI, which is authoritative (unaudited). In the skeleton the multisig is a
+single `Ownable2Step` owner and no contract consumes Governor parameters or pause flags.
 
 ## 7. Limitations
 
-Nothing is implemented, audited, or deployed; `contracts/` holds interface-level skeletons only.
-Economic parameters (tiers, splits, windows) are candidates pending simulation and governance.
+Nothing is audited or deployed; the inventory above is implemented at skeleton depth (the ZK
+registry is an interface only, and the Disputes layer has no contract). Economic parameters (tiers,
+splits, windows) are compile-time candidates pending simulation and governance.
 
 ## 8. Test requirements
 
@@ -123,9 +130,11 @@ here emits its catalogued event ([events.md](events.md)).
 
 ## 9. Implementation status
 
-**PROPOSED** — inventory and function map exist at design level only; the Foundry project is a
-scaffold. ERC-1271 PQ activation: **UPSTREAM DEPENDENCY**
-([SPEC-CANON.md](../../SPEC-CANON.md) §0, §3).
+**IMPLEMENTED (unaudited)** — every contract in the §4.1 inventory except the ZK registry is
+implemented at skeleton depth in `contracts/src/**` and covered by the unit, invariant (8), and fuzz
+(14) suites (per-contract counts in each design document's §9); `IZKVerifierRegistry` is an interface
+only. Nothing is audited or deployed ([SPEC-CANON.md](../../SPEC-CANON.md) §0, §3). ERC-1271 PQ
+activation: **UPSTREAM DEPENDENCY**.
 
 ## 10. Related documents
 

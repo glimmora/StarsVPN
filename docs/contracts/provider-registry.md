@@ -99,7 +99,9 @@ stateDiagram-v2
 Registration is permissionless once the role stake minimum is locked; suspension is a
 governance/multisig action for objective cause with a documented procedure; deregistration
 requires completing stake unbonding first ([provider-staking.md](provider-staking.md) §4.3) so a
-departing provider cannot escape an open dispute window.
+departing provider cannot escape an open dispute window. Withdrawing does not change registry
+state; a provider may re-lock under the same identity (the next `lock()` starts a fresh stake
+generation), and deregistration ordering is evaluated against the current stake generation.
 
 ### 4.9 Events catalog (candidate signatures)
 

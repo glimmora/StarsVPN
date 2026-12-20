@@ -69,6 +69,12 @@ floor to be met ([provider-registry.md](provider-registry.md) §4.2).
 - **Deregistration ordering:** a provider deregisters only after unbonding completes
   ([provider-registry.md](provider-registry.md) §4.8), so an operator cannot exit ahead of an
   open dispute.
+- **Re-locking after withdrawal:** withdrawing leaves the registry identity untouched; the next
+  `lock()` clears the completed-unbond marker and starts a fresh stake generation that must again
+  complete unbonding before withdrawal or deregistration. `unbondingCompleted()` is therefore true
+  only between `withdraw()` and the next `lock()`. `lock()` is role-agnostic (the registry owns the
+  role-floor coupling): a re-lock below a held role's floor leaves the provider
+  registered-but-ineligible until it tops up or drops the flag.
 
 ### 4.4 Penalties policy — evidence-based only
 
@@ -124,20 +130,27 @@ adversaries can still afford clusters — diversity-aware routing mitigates, doe
 
 All amounts and delays are candidates pending simulation + governance; the unbonding-delay
 interaction with the dispute window and the pending-unbond floor semantics are open questions
-(candidate answers above); no simulation of tier revenue expectations exists yet.
+(candidate answers above); no simulation of tier revenue expectations exists yet. `lock()` is
+role-agnostic: it does not re-check role floors, so a direct re-lock below a held role's floor is
+possible and leaves the provider registered-but-ineligible (Marketplace floor gate) until it tops
+up or drops the flag — the registry, not the staking contract, owns that coupling.
 
 ## 8. Test requirements
 
 Tier/role floor enforcement (including exit ≥ middle ≥ entry); unbond → delay → withdraw
-ordering; slash only via dispute reference with appeal-window expiry; allegation-only revert
-paths; emergency suspension authorization and reinstatement; conservation invariant under fuzzing;
-separation from validator-stake paths (no cross-call exists)
+ordering; re-lock after withdrawal (the next `lock()` clears the completed-unbond marker, starts a
+fresh stake generation, and re-closes deregistration until that generation unbonds); a reverting
+re-lock leaves the withdrawn marker and deregistration open; tier downgrade only via
+unbond → withdraw → re-lock; role-agnostic re-lock below a held role's floor leaves the provider
+registered-but-ineligible; slash only via dispute reference with appeal-window expiry;
+allegation-only revert paths; emergency suspension authorization and reinstatement; conservation
+invariant under fuzzing; separation from validator-stake paths (no cross-call exists)
 ([../testing/contract-testing.md](../testing/contract-testing.md)).
 
 ## 9. Implementation status
 
 **IMPLEMENTED (unaudited)** — `ProviderStaking` is implemented at skeleton depth in `contracts/`
-with 8 green unit tests plus invariant and fuzz coverage; it is unaudited and undeployed, and
+with 15 green unit tests plus invariant and fuzz coverage; it is unaudited and undeployed, and
 every amount in it remains a candidate parameter
 ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 

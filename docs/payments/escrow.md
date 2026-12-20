@@ -40,9 +40,13 @@ stateDiagram-v2
   DisputeHold --> Refunded: ruling returns STV to client
 ```
 
-- **Locked:** the payable `lock` stores the stated budget, the quote hash, the per-hop allocation
-  implied by the quote, and the circuit-hash session binding; it reverts on zero amount, unknown
-  quote-hash version, ineligible hops, or a duplicate lock for the same circuit hash.
+- **Locked:** the payable `lockEscrow(circuitHash, quoteHash, providers)` stores the stated budget
+  (one amount per escrow — per-hop allocations are not recorded), the quote hash as given, the three
+  hop addresses, and the circuit-hash session binding, and returns the `escrowId`. It reverts on zero
+  amount (`Escrow__ZeroAmount`), a zero-address hop (`Escrow__ZeroProvider`), or a duplicate lock for
+  the same circuit hash (`Escrow__SessionAlreadyFunded`). NOT IMPLEMENTED at lock time: the
+  quote-hash version check and the eligibility re-check — eligibility is enforced at settlement
+  ([provider-settlement.md](provider-settlement.md)).
 - **Active:** the circuit runs under the budget; per-hop usage consumes allocations via vouchers
   ([micropayments.md](micropayments.md)) — entirely off-chain until settlement.
 - **Settled:** verified claims are drawn ([provider-settlement.md](provider-settlement.md)).
@@ -67,6 +71,11 @@ money the whole time.
   provider behavior — a hostile, absent, or censoring provider cannot strand funds. The emergency
   pause may stop new locks and claims but is designed never to block a timed-out refund (candidate
   policy, [../contracts/security.md](../contracts/security.md)).
+- **Implemented gate (deviation):** the contract applies a single gate — `refund(escrowId)` is
+  callable `LOCK_TIMEOUT` (7 days, candidate) after lock time for every escrow; the dispute window
+  gates batch finalization, not refund eligibility. Already-booked claims and held slices are excluded
+  from the refundable remainder, so no legitimate claim can be refunded away
+  ([../contracts/escrow.md](../contracts/escrow.md) §4.4).
 
 ### 4.4 Conservation invariants
 
@@ -123,8 +132,12 @@ timed-out refunds ([../testing/payment-testing.md](../testing/payment-testing.md
 
 ## 9. Implementation status
 
-**PROPOSED** — the escrow contract exists only as an interface-level skeleton in `contracts/`;
-unimplemented, unaudited, undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — `EscrowVault` is implemented at skeleton depth in
+`contracts/src/payments/EscrowVault.sol`, exercised by the 12-test `EscrowSettlement.t.sol` unit suite
+plus the shared invariant (8: per-escrow and global conservation) and fuzz (14: partial-claim/refund
+conservation, refund never pausable) campaigns; it is unaudited and undeployed
+([SPEC-CANON.md §0](../../SPEC-CANON.md)). NOT IMPLEMENTED: lock-time eligibility and quote-hash
+checks, per-hop allocations, and the two-timer refund policy (§4.3).
 
 ## 10. Related documents
 

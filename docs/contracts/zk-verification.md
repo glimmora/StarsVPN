@@ -6,8 +6,8 @@
 
 Specify the zero-knowledge verification seam of the contract system: the `IZKVerifier` interface,
 the registry contract that binds statement types to verifier contracts, the verification-only
-discipline, and the bounded gas policy — and to state plainly that v1 ships the interface and
-registry only.
+discipline, and the bounded gas policy — and to state plainly that v1 ships the verifier interface
+and the registry *interface* only (no implementing registry contract).
 
 ## 2. Scope
 
@@ -30,10 +30,12 @@ a precondition of any activation.
 
 ### 4.1 What v1 ships — and does not
 
-**v1 ships the interface and the registry only.** No circuits exist, no verifiers are registered
-at mainnet launch, and no gas numbers are published. Registering a first live verifier requires
-the ADR-0015 cost table completed for its statement type plus governance approval through the
-timelock ([governance.md](governance.md)).
+**v1 ships the interface and the registry *interface* only.** `contracts/src/interfaces/IZKVerifier.sol`
+declares `StatementType`, the `STATEMENT_TYPE_*` identifiers, `IZKVerifier`, and
+`IZKVerifierRegistry`; **no implementing registry contract exists**, no circuits exist, no verifiers
+are registered at mainnet launch, and no gas numbers are published. Registering a first live
+verifier requires the ADR-0015 cost table completed for its statement type plus governance approval
+through the timelock ([governance.md](governance.md)).
 
 ### 4.2 The verification-only seam
 
@@ -43,23 +45,42 @@ verifier — consumers bind the boolean to a specific on-chain meaning (for exam
 usage commitments are internally consistent"). Statements committed on-chain carry the
 proof-system identifier so historical claims remain interpretable after any rotation (ADR-0015).
 
-### 4.3 Interface and registry (candidate shape)
+### 4.3 Interface and registry (implemented interface shape)
+
+The interfaces below are declared verbatim in `contracts/src/interfaces/IZKVerifier.sol`
+(statement type is an explicit first argument so one verifier can serve several statement types;
+public inputs are `bytes32` commitments):
 
 ```solidity
 interface IZKVerifier {
-    /// @dev verification only: proof + public inputs -> bool. No business logic.
-    function verify(bytes calldata proof, bytes calldata publicInputs)
-        external view returns (bool);
+    /// @dev verification only: statement type + proof + public inputs -> bool. No business logic.
+    function verify(
+        bytes32 statementType,
+        bytes calldata proof,
+        bytes32[] calldata publicInputs
+    ) external view returns (bool);
 }
 
 interface IZKVerifierRegistry {
+    /// @notice Registers (or rotates) the verifier for a statement type.
+    /// @dev Governance + timelock only in the real system; the candidate events
+    ///      VerifierRegistered / VerifierRotated are NOT IMPLEMENTED (no registry contract).
+    function registerVerifier(bytes32 statementType, address verifier) external;
+
+    /// @notice Verifier bound to a statement type (address(0) if none).
     function verifierFor(bytes32 statementType) external view returns (address);
-    /// @dev governance + timelock only; emits VerifierRegistered / VerifierRotated.
-    function register(bytes32 statementType, address verifier) external;
+
+    /// @notice Fail-closed: false when no verifier is registered for the statement type.
+    function verify(
+        bytes32 statementType,
+        bytes calldata proof,
+        bytes32[] calldata publicInputs
+    ) external view returns (bool);
 }
 ```
 
-Statement types reserved in v1:
+Statement types reserved in v1 (enum `StatementType` plus `keccak256`-derived `STATEMENT_TYPE_*`
+identifiers):
 
 | Statement type | Meaning | Future consumer |
 |---|---|---|
@@ -74,9 +95,10 @@ must treat unverified as reject — a missing verifier can never make a proof pa
 
 Registration and rotation are governance actions behind the timelock only
 ([governance.md](governance.md)); each rotation records the statement type, proof-system
-identifier, verifier address, and activation block in events. Statement-type identifiers are part
-of the cryptographic suite registry (ADR-0018): swapping a proof system behind a statement type
-is a registry rotation, not a protocol change.
+identifier, verifier address, and activation block in events (candidate `VerifierRegistered` /
+`VerifierRotated` — **NOT IMPLEMENTED**, since no registry contract exists to emit them).
+Statement-type identifiers are part of the cryptographic suite registry (ADR-0018): swapping a proof
+system behind a statement type is a registry rotation, not a protocol change.
 
 ### 4.5 Gas policy (bounded)
 
@@ -128,9 +150,12 @@ payout path accepts an unverified proof
 
 ## 9. Implementation status
 
-**PROPOSED** — interface and registry are designs; no circuits or verifiers exist, nothing is
-registered, benchmarked, audited, or deployed. Final proof-system selection is **RESEARCH
-REQUIRED** in part (STARK-family direction preferred, ADR-0015).
+**PROPOSED (interface only)** — `IZKVerifier` and `IZKVerifierRegistry` are declared in
+`contracts/src/interfaces/IZKVerifier.sol`; no contract implements the registry, so `VerifierRegistered`/
+`VerifierRotated` and `registerVerifier` are **NOT IMPLEMENTED**, and no application contract calls a
+verifier. No circuits or verifiers exist; nothing is registered, benchmarked, audited, or deployed.
+Final proof-system selection is **RESEARCH REQUIRED** in part (STARK-family direction preferred,
+ADR-0015).
 
 ## 10. Related documents
 

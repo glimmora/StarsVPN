@@ -32,7 +32,8 @@ import {ProviderRegistry} from "../src/registry/ProviderRegistry.sol";
  *      - INV-6 is asserted in its defensible form: withdrawing a stake does not
  *        touch registry state, so an Active provider may legitimately hold zero
  *        stake (known non-bug); role-floor consistency is therefore guarded by
- *        `stake > 0`, never by the Active registry state.
+ *        `stake > 0` on live (non-Deregistered) records, never by the Active
+ *        registry state.
  *
  * @dev fail_on_revert = false (foundry.toml [invariant]): every handler action
  *      pre-checks its path and skips gracefully when the path is closed; a
@@ -330,9 +331,9 @@ contract InvariantTests is StarsFixture {
     /**
      * @notice INV-6 (defensible form): a provider's roles, stake, eligibility,
      *         and terminal registry state stay mutually consistent.
-     *         - If a provider holds any stake, every role bit it holds meets
-     *           its stake floor (stake only ever grows while bonded, and every
-     *           role change re-checks floors).
+     *         - If a LIVE record (anything but Deregistered) holds any stake,
+     *           every role bit it holds meets its stake floor (stake only ever
+     *           grows while bonded, and every role change re-checks floors).
      *         - Marketplace eligibility implies the role floor is met.
      *           (Currently vacuous-by-coverage: the handler publishes no
      *           capacity or prices, so isEligible is always false; the check
@@ -343,6 +344,16 @@ contract InvariantTests is StarsFixture {
      *      provider may withdraw its whole stake while the registry keeps it
      *      Active (known non-bug, documented above), so the guard is
      *      `stake > 0`, not the registry state.
+     * @dev ProviderStaking.lock() is ROLE-AGNOSTIC — the registry owns the
+     *      role-floor coupling — so a direct re-lock below a held role's floor
+     *      is reachable and leaves the provider registered-but-ineligible (the
+     *      Marketplace floor gate excludes it) until it tops up or drops the
+     *      flag. That state cannot be produced through this handler: stake()
+     *      lifts the tier to the strictest floor of a live provider's held
+     *      roles, so the strong guard below holds for the campaign's actor
+     *      model. A Deregistered record's roles are historical (the record is
+     *      terminal and its roles are never re-checked), so Deregistered
+     *      providers are excluded from the strong guard.
      */
     function invariant_registryRoleStateConsistency() public view {
         for (uint256 i = 0; i < 4; ++i) {
@@ -350,7 +361,7 @@ contract InvariantTests is StarsFixture {
             uint256 stake = staking.stakeOf(provider);
             uint8 roles = registry.rolesOf(provider);
 
-            if (stake > 0) {
+            if (stake > 0 && registry.stateOf(provider) != ProviderRegistry.ProviderState.Deregistered) {
                 if ((roles & StarsConfig.ROLE_ENTRY) != 0) {
                     assertTrue(
                         staking.meetsRoleFloor(provider, StarsConfig.ROLE_ENTRY),

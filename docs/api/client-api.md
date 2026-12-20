@@ -32,7 +32,7 @@ contract all four implementations expose (SPEC-CANON §9).
 | Discovery | `fetchSnapshot()`, `verifySnapshot()`, `refresh()` | directory + registry anchor ([node-api.md](node-api.md) §4.2) |
 | Quote | `requestQuote(routeParams, budget)` | Marketplace views ([contracts.md](contracts.md)) |
 | Route selection | `buildRoute(routeParams)` | client-side selection over snapshot |
-| Payment | `buildEscrowLock(quote, budgetWei)` → unsigned tx for `EscrowVault.lock` | wallet signs; STV `payable` |
+| Payment | `buildEscrowLock(quote, budgetWei)` → unsigned tx for `EscrowVault.lockEscrow(circuitHash, quoteHash, providers[3])` | wallet signs; STV `payable`; returns `escrowId` |
 | Session | `connect(route, escrowId)`, `status()`, `teardown()` | circuit handshake ([node-api.md](node-api.md) §4.3) |
 | Vouchers | `signVoucher(...)`, `currentOwed(provider)` | EIP-712 signing, off-chain |
 | Receipts | `collectReceipts()`, `verifyReceipt(receipt)` | ML-DSA-65 verify, local storage |
@@ -55,8 +55,10 @@ estimate, a TTL, and the quote hash — all shown to the user **before** authori
 
 ### 4.3 Payment authorization
 
-`buildEscrowLock` produces the unsigned `EscrowVault.lock` transaction: `payable` in native STV
-(18-decimal wei), embedding the quote hash and the circuit hash. The user's wallet tier applies:
+`buildEscrowLock` produces the unsigned `EscrowVault.lockEscrow` transaction: `payable` in native
+STV (18-decimal wei), embedding the quote hash, the circuit hash, and the three hop addresses in
+route order; the returned `escrowId` keys every later escrow event and the `activate(escrowId)`
+call. The user's wallet tier applies:
 `CLASSICAL` (ECDSA EOA — labeled quantum-vulnerable), `HYBRID`, or `POST-QUANTUM SMART ACCOUNT`
 (ERC-1271 via the adapter — activation **UPSTREAM DEPENDENCY** on Quill). Multi-hop VPN never
 guarantees anonymity against a global passive adversary; the SDK states this plainly.
@@ -65,10 +67,12 @@ guarantees anonymity against a global passive adversary; the SDK states this pla
 
 `connect` runs the per-hop versioned handshake and starts forwarding under the escrow budget;
 `teardown` ends the circuit and triggers final receipts. During the session the client signs
-incremental vouchers over `(sessionId, provider, cumulativeAmount, nonce, expiry, pricingVersion,
-suiteId)`; the highest-nonce voucher is the provider's maximum claim, capped by escrow
-([../contracts/micropayments.md](../contracts/micropayments.md) §4.2–§4.3). Kill switch and
-DNS/IPv4/IPv6 leak protection are platform duties layered on this surface (SPEC-CANON §9).
+incremental vouchers over the implemented six-field tuple `(sessionId, provider,
+cumulativeAmountWei, nonce, expiry, pricingVersion)` — the EIP-712 `Voucher(...)` digest of
+`Settlement.voucherDigest()`; the candidate `suiteId` field is NOT in the implemented tuple
+([../contracts/micropayments.md](../contracts/micropayments.md) §4.2–§4.3). The highest-nonce
+voucher is the provider's maximum claim, capped by escrow. Kill switch and DNS/IPv4/IPv6 leak
+protection are platform duties layered on this surface (SPEC-CANON §9).
 
 ### 4.5 Receipt collection and audit
 
@@ -84,8 +88,8 @@ file an evidence-class dispute ([../contracts/disputes.md](../contracts/disputes
 | `EscrowLocked` / `EscrowActivated` | EscrowVault | confirm funding before circuit start |
 | `EscrowRefunded` | EscrowVault | refund confirmation |
 | `SessionSettled`, `BatchSettled`, `BatchFinalized` | Settlement | verify what was claimed for own sessions |
-| `Claimed` | RewardsDistributor | payout confirmation (rare for clients) |
-| `ProviderSuspended` / `PauseSet` | ProviderRegistry / StarsGovernor | route re-selection, system status |
+| `RewardsClaimed` | RewardsDistributor | payout confirmation (rare for clients; the candidate name `Claimed` is not used) |
+| `ProviderSuspended` / `ContractPaused` | ProviderRegistry / StarsGovernor | route re-selection, system status (the candidate name `PauseSet` is not used; the per-contract `Paused(account)` of EscrowVault/Settlement is a separate owner-gated signal) |
 
 ## 5. Dependencies
 
@@ -115,7 +119,8 @@ cross-platform parity of every call above ([../adr/0020-client-architecture.md](
 ## 9. Implementation status
 
 **PROPOSED** — surface designed only; no client app or SDK exists (all four `clients/` platforms
-are scaffolds; [SPEC-CANON.md](../../SPEC-CANON.md) §0, §9). PQ smart-account tier:
+are scaffolds; [SPEC-CANON.md](../../SPEC-CANON.md) §0, §9). The backing contracts and the event
+names in §4.6 are implemented (unaudited, undeployed). PQ smart-account tier:
 **UPSTREAM DEPENDENCY**.
 
 ## 10. Related documents

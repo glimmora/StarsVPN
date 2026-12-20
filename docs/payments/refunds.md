@@ -47,6 +47,13 @@ settled, the remainder follows Path A after the dispute window following the las
 touched the escrow. The emergency pause may stop new locks and claims but is designed never to
 block a timed-out refund (candidate policy, [../contracts/security.md](../contracts/security.md)).
 
+**Implemented gate (deviation):** the contract applies one gate — `EscrowVault.refund(escrowId)`
+reverts with `Escrow__RefundLocked` until `LOCK_TIMEOUT` (7 days, candidate) after lock time, for
+every escrow; there is no second, dispute-window-based timer. Booked claims and held slices are
+subtracted from the refundable remainder, so Path A amounts are protected by the claim marks rather
+than by a window ([../contracts/escrow.md](../contracts/escrow.md) §4.4). The refund path carries no
+pause guard (`test_refundNeverPausable`).
+
 ### 4.3 Path C — failed circuits
 
 - **Circuit never started:** no usage, no claims → Path B applies (full timeout refund).
@@ -123,9 +130,14 @@ blocking timed-out refunds ([../testing/payment-testing.md](../testing/payment-t
 
 ## 9. Implementation status
 
-**PROPOSED** — no refund code exists; the escrow contract is an interface-level skeleton; all
-durations are candidate parameters; unimplemented, unaudited, undeployed
-([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — the refund path is implemented in `EscrowVault.refund(escrowId)`
+(remainder after `LOCK_TIMEOUT`, destination fixed to the locking wallet, never pausable,
+`Escrow__RefundLocked` / `Escrow__NothingToRefund` reverts), covered by the `EscrowSettlement.t.sol`
+unit suite (timeout refund against a hostile provider, remainder after settlement, global
+conservation) and the fuzz campaigns `test_conservation_partialClaimAndRefund` and
+`test_refundNeverPausable`. The refund gate is the single `LOCK_TIMEOUT` (§4.2 deviation); the
+two-timer policy and the dispute-ruling releases are NOT IMPLEMENTED. All durations are candidate
+parameters; unaudited, undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents
 

@@ -23,10 +23,10 @@ Master spec §25 fixes the flow (discover eligible providers → quote → autho
 `SPEC-CANON.md` §6 fixes exit-selection policies (random / fixed / country / city / exact exit IP /
 rotating / session-pinned / custom) and that entry and middle are selected randomly from eligible
 providers. Because on-chain state is public, the marketplace is designed as a **read-mostly**
-contract: it composes quotations deterministically from published registry state, publishes
-eligibility anchors, and stores nothing per client request — per-request state would publish
-route-composition metadata per session, which the settlement plane forbids
-([../architecture/settlement-plane.md](../architecture/settlement-plane.md) §4.2).
+contract: it composes quotations deterministically from published registry state, is designed to
+publish eligibility anchors (candidate, not implemented), and stores nothing per client request —
+per-request state would publish route-composition metadata per session, which the settlement plane
+forbids ([../architecture/settlement-plane.md](../architecture/settlement-plane.md) §4.2).
 
 ## 4. Design
 
@@ -44,6 +44,10 @@ A provider is eligible for role `r` iff **all** hold:
 
 Eligibility is computed by contract views (registry + staking reads), so clients and tooling can
 verify it independently; the marketplace never caches eligibility in storage (no stale windows).
+**Implemented:** `isEligible(provider, roleBit)` evaluates all six rules with candidate freshness
+windows — capacity 1 day, prices 3 days, endpoint commitment 30 days (`CAPACITY_FRESHNESS_WINDOW`,
+`PRICE_FRESHNESS_WINDOW`, `ENDPOINT_FRESHNESS_WINDOW`). Freshness windows are compile-time constants,
+not Governor parameters.
 
 ### 4.2 Route quotation composition
 
@@ -68,14 +72,20 @@ events and stores no quotes (privacy: route composition must not leak on-chain).
 Policy filters are **pure functions over registry data** — the contract exposes them so every
 client enforces policy identically without trusting a server:
 
-- `eligibleByRole(role)` — the base sets;
-- `filterByCountry(role, country)` / `filterByCity(role, city)` / `filterByExitIp(exit, ip)` —
-  exit-side filters over geo/AS tags and endpoint commitments;
-- `filterByCapacity(role, minBandwidth, minSlots)` — capacity thresholds.
+- `eligibleByRole(roleBit, offset, limit)` — the base eligible set for a role;
+- `filterByCountry(roleBit, country, offset, limit)` — exit-side country filter over the registry's
+  self-attested ISO 3166-1 alpha-2 tag;
+- `filterByCapacity(roleBit, minBandwidth, minSlots, offset, limit)` — capacity thresholds over the
+  advertised bandwidth and session slots.
 
-All filters return paginated windows (bounded loops; a provider set larger than the page cap
-requires paging by index). `session-pinned` and `rotating` policies are client-side behaviors over
-these sets, not contract state.
+**NOT IMPLEMENTED:** the candidate `filterByCity(role, city)` and `filterByExitIp(exit, ip)` filters
+(city is stored in the registry but not filterable on-chain; endpoint commitments are hashes, so an
+exact-IP filter cannot be evaluated from registry data). Clients that need city or exact-exit policy
+apply it client-side over the registry page.
+
+All filters return paginated windows (`MAX_PAGE` = 100 per call, bounded loops; a provider set
+larger than the page cap requires paging by `offset`). `session-pinned` and `rotating` policies are
+client-side behaviors over these sets, not contract state.
 
 ### 4.4 Selection randomness — client-side guidance
 
@@ -95,13 +105,15 @@ computation, and quote caching are control-plane work
 ([../architecture/control-plane.md](../architecture/control-plane.md)). The marketplace contract
 never reads health and never stores per-session anything.
 
-### 4.6 Events catalog (candidate signatures)
+### 4.6 Events catalog
 
-`EligibilityAnchorPublished(merkleRoot, eligibleCount, epoch)` — a candidate periodic anchor of
-the eligible sets for light-client verification; `PolicyParameterUpdated(param, value)` —
-emitted by the timelocked governance path only; `MarketplaceMigrated(newMarketplace)` — if a
-replacement contract is deployed (immutable-first, [overview.md](overview.md) §4.3). No
-quote/session events by design.
+**No events implemented.** `Marketplace` declares no events at all: quotes are informational and
+recomputable, the binding commitment is the escrow lock, and no quote or session event may leak route
+composition. The following are **unimplemented candidates** (none is declared by the contract):
+`EligibilityAnchorPublished(merkleRoot, eligibleCount, epoch)` — a periodic anchor of the eligible
+sets for light-client verification; `PolicyParameterUpdated(param, value)` — a timelocked governance
+path; `MarketplaceMigrated(newMarketplace)` — a pointer to a replacement contract (immutable-first,
+[overview.md](overview.md) §4.3).
 
 ## 5. Dependencies
 
@@ -119,7 +131,9 @@ prices are provider-published and rate-limited.
 
 Eligibility is a snapshot — between read and circuit start a provider can be suspended; escrow
 authorization re-checks eligibility at lock time (candidate) and health is never guaranteed.
-Fee-line presentation, TTL, and anchor cadence are candidates. Nothing is implemented.
+Fee-line presentation, TTL, and anchor cadence are candidates. The skeleton implements eligibility,
+filters, and quote composition only — no anchors, no governance hooks, no city or exact-IP filters
+(§4.3), and no lock-time eligibility re-check in [escrow.md](escrow.md).
 
 ## 8. Test requirements
 
@@ -132,10 +146,14 @@ checked by state-diff tests); governance-only parameter changes
 
 ## 9. Implementation status
 
-**IMPLEMENTED (unaudited)** — `Marketplace` is implemented at skeleton depth in `contracts/`
-(read-only, no events by design) and deployed in the shared invariant/fuzz fixture; it has no
-dedicated unit suite and is unaudited and undeployed
-([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — `Marketplace` is implemented at skeleton depth in
+`contracts/src/marketplace/Marketplace.sol` (read-only, no events by design). It has no dedicated unit
+suite; it is deployed in the shared fixture, where the invariant campaign cross-checks
+`marketplace.isEligible` against registry role/state consistency
+(`invariant_registryRoleStateConsistency`); no test targets the filter or quote views directly.
+It is unaudited and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)). **NOT IMPLEMENTED:** all
+events (§4.6), the city and exact-exit-IP filters (§4.3), on-chain eligibility anchors, and any
+Governor-driven policy parameter.
 
 ## 10. Related documents
 
