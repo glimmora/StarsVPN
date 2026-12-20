@@ -116,8 +116,8 @@ under fuzzing; event completeness for every balance change
 
 ## 9. Implementation status
 
-**PROPOSED** — treasury design complete at the decision level; the contract is not implemented,
-audited, or deployed; all amounts and schedules are candidate parameters.
+**IMPLEMENTED (unaudited)** — `Treasury` is implemented at skeleton depth with a 14-test unit
+suite; it is unaudited and undeployed, and all amounts and schedules remain candidate parameters.
 
 ## 10. Related documents
 

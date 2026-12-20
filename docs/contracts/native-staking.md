@@ -125,10 +125,11 @@ upstream state, pays idempotently, no double-counting)
 
 ## 9. Implementation status
 
-**PROPOSED** with an **UPSTREAM DEPENDENCY** element — the design commits only to the extent the
-real `NativeTokenStakingManager` interface at the pinned release supports it; the StarsVPN-side
-seam (distributor, monitoring) exists only as skeletons in `contracts/`; nothing is implemented,
-audited, or deployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**PARTIALLY IMPLEMENTED** with an **UPSTREAM DEPENDENCY** element — the design commits only to the
+extent the real `NativeTokenStakingManager` interface at the pinned release supports it; the
+distributor seam half is implemented in `contracts/` (invariant-tested), while staking-manager
+consumption and monitoring remain unbuilt, and nothing is audited or deployed
+([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents
 

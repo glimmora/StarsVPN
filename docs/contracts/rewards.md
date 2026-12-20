@@ -119,8 +119,9 @@ timelocked parameter change with historical batches unaffected; pool-category cl
 
 ## 9. Implementation status
 
-**PROPOSED** — design only; no contract exists, nothing is deployed or audited; all percentages
-are candidate parameters.
+**IMPLEMENTED (unaudited)** — `RewardsDistributor` is implemented at skeleton depth with a
+19-test unit suite plus the credited-minus-claimed invariant; it is unaudited and undeployed, and
+all percentages remain candidate parameters.
 
 ## 10. Related documents
 

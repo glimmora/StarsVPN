@@ -132,10 +132,11 @@ adapter conformance before and after activation rehearsal on isolated devnets
 
 ## 9. Implementation status
 
-**PROPOSED** — the adapter and consumer contracts are designs; none is implemented, deployed, or
-audited. The PQ answering path is **UPSTREAM DEPENDENCY** (official ML-DSA precompile,
-ava-labs/libevm PR #329); until it ships, no StarsVPN surface claims ML-DSA account verification
-is active.
+**PARTIALLY IMPLEMENTED (unaudited)** — the `ERC1271Adapter` is implemented at skeleton depth with
+a 14-test unit suite and is exercised on every settlement signature verification; the consumer
+contracts remain designs, nothing is deployed or audited, and the PQ answering path stays an
+**UPSTREAM DEPENDENCY** (official ML-DSA precompile, ava-labs/libevm PR #329): until it ships, no
+StarsVPN surface claims ML-DSA account verification is active.
 
 ## 10. Related documents
 
