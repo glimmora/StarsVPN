@@ -88,29 +88,30 @@ is deliberately no per-session "voucher authorized" event (see §4.10).
 
 | Event | Parameters | Semantics |
 |---|---|---|
-| `BatchSubmitted` | batchId, provider, sessionCount, parameterVersion | arrival; dispute-window anchor |
-| `BatchRejected` | batchId, reasonCode | atomic rejection (duplicate, invalid signature, cap/size breach, non-monotonic) |
-| `BatchSettled` | batchId, provider/treasury/validator/security/ecosystem wei, parameterVersion | credit-only booking of the split |
-| `SessionSettled` | sessionId, provider, role, claimedWei | per-session claim mark |
-| `BatchFinalized` | batchId, STV moved to distributor | window closed; payouts claimable |
+| `BatchSubmitted` | batchId indexed, provider indexed, sessionCount, splitVersion | arrival; dispute-window anchor; `splitVersion` is `StarsConfig.FEE_SPLIT_VERSION` — the candidate split-scheme version (value 1) anchoring every batch event, not a governor parameter version |
+| `BatchRejected` | batchId, reasonCode | **NOT EMITTED IN THE SKELETON** — candidate design event; rejection is atomic by revert (`Settlement__*` errors): a rejected batch moves no funds and marks nothing |
+| `BatchSettled` | batchId indexed, provider indexed, providerWei, treasuryWei, validatorWei, securityWei, ecosystemWei, splitVersion | credit-only booking of the split |
+| `SessionSettled` | sessionId indexed, provider indexed, roleBit, claimedWei, providerWei | per-session claim mark; `roleBit` bitmap: 1 = entry, 2 = middle, 4 = exit |
+| `BatchFinalized` | batchId indexed, provider indexed, movedWei, distributor indexed | window closed; `movedWei` STV moved to the distributor; payouts claimable |
 | `EscrowRefunded` | escrowId, client, amountWei | refund execution — cross-listing of the EscrowVault event (§4.4); Settlement emits no refund event of its own |
 
 ### 4.7 RewardsDistributor — [rewards.md §4.6](../contracts/rewards.md)
 
 | Event | Parameters | Semantics |
 |---|---|---|
-| `SharesCredited` | batchId, sessionId, role, provider, amountWei | provider credit per session and role |
-| `PoolSharesCredited` | batchId, treasury/validator/security/ecosystem wei, parameterVersion | non-provider credit |
-| `Claimed` | account, category, amountWei | pull-based payout execution |
-| `ValidatorPoolForwarded` | amountWei, destination | candidate onward path (when activated) |
+| `RewardsCredited` | batchId indexed, sessionId indexed, provider indexed, roleBit, amountWei | provider credit per session and role |
+| `PoolSharesCredited` | batchId indexed, pool indexed, category, amountWei | non-provider credit per batch; category: 0 treasury, 1 validator rewards, 2 security, 3 ecosystem |
+| `RewardsClaimed` | account indexed, amountWei | pull-based payout of the caller's entire booked balance |
+| `ValidatorPoolForwarded` | amountWei, destination | **NOT EMITTED IN THE SKELETON** — candidate onward path (upstream native staking manager, ADR-0005) |
 
 ### 4.8 Treasury — [treasury.md §4.4](../contracts/treasury.md)
 
-`TreasuryCredited(source, amount, reason)` · `ReleaseScheduled(trancheId, destination, amount,
-unlockTime)` · `ReleaseExecuted(trancheId, destination, amount)` · `SpendQueued(spendId, purpose,
-amount, destination, executableAfter)` · `SpendExecuted(spendId, destination, amount)` ·
-`TreasuryPaused(scope, expiry)` / `TreasuryUnpaused(scope, expiry)` — every balance change is
-reconstructible from these alone.
+`TreasuryDeposit(source indexed, amountWei)` · `WithdrawalQueued(withdrawalId indexed, to indexed,
+amountWei, executableAfter)` · `WithdrawalCanceled(withdrawalId indexed)` ·
+`TreasuryWithdrawal(withdrawalId indexed, to indexed, amountWei)` — every balance change is
+reconstructible from these alone. The candidate release and pause families (`ReleaseScheduled`,
+`ReleaseExecuted`, `TreasuryPaused`/`TreasuryUnpaused`) and the `SpendQueued` purpose field are
+**NOT IMPLEMENTED IN THE SKELETON** (see [../contracts/treasury.md](../contracts/treasury.md) §4.4).
 
 ### 4.9 StarsGovernor + IZKVerifierRegistry
 
@@ -130,9 +131,12 @@ proof-system identifier, verifier address, and activation block.
   invented: voucher activity is off-chain by design
   ([../contracts/micropayments.md](../contracts/micropayments.md) §4.7).
 - **Parameter changes** use the queued/canceled/executed family, not a single "ParameterChanged".
-- **Pausing** is `PauseSet`/`PauseLapsed` (plus the treasury-scoped pair) — there is no bare
-  "Paused" event in the corpus.
-- **Rewards payouts** are `Claimed` — there is no "RewardsClaimed" event.
+- **Pausing** is `PauseSet`/`PauseLapsed` for governor-scoped intent (plus the treasury-scoped
+  candidate pair); the base `Pausable` primitive additionally declares `Paused(account)`/
+  `Unpaused(account)`, inherited by `EscrowVault` and `Settlement` — owner-gated wiring/lifecycle
+  events; the naming deviation is recorded in [../../contracts/README.md](../../contracts/README.md).
+- **Rewards payouts** are `RewardsClaimed` (implemented name; the candidate catalog's `Claimed`
+  is the pre-reconciliation name, see [../../contracts/README.md](../../contracts/README.md)).
 - **EscrowRefunded has one emitter and one signature (resolved).** EscrowVault is the single
   emitter (EscrowVault.refund()), signature (escrowId, client, amountWei) with escrowId and client
   indexed; [settlement.md §4.8](../contracts/settlement.md) cross-lists the same execution and
@@ -148,7 +152,7 @@ proof-system identifier, verifier address, and activation block.
 
 | Consumer | Watch |
 |---|---|
-| Wallets | `EscrowLocked`, `EscrowRefunded` (own address in topics), `Claimed` (payout address) |
+| Wallets | `EscrowLocked`, `EscrowRefunded` (own address in topics), `RewardsClaimed` (payout address) |
 | VPN clients / SDKs | escrow lifecycle for own escrow ids; `SessionSettled`/`BatchFinalized` to audit claims against own vouchers; `ProviderSuspended`, `PauseSet` to re-route |
 | Providers | own `PricesPublished`/`CapacityUpdated`/`StakeLocked`; `BatchSubmitted`→`BatchFinalized` pipeline; `ParameterExecuted` for split/parameter versions |
 | Explorers / indexers | the full catalog; demonstrate complete balance reconstruction per [../contracts/security.md](../contracts/security.md) §4.6 |
@@ -183,8 +187,10 @@ invariants with events as the observation channel
 
 ## 9. Implementation status
 
-**PROPOSED** — the catalog is design-only; no contract is implemented, audited, or deployed, and
-no event has ever been emitted on any network ([SPEC-CANON.md](../../SPEC-CANON.md) §0).
+**PROPOSED** — reconciled to the implemented `contracts/` ABIs at skeleton depth (unaudited,
+undeployed per [SPEC-CANON.md](../../SPEC-CANON.md) §0; deliberate deviations recorded in
+[../../contracts/README.md](../../contracts/README.md)); no event has ever been emitted on any
+network.
 
 ## 10. Related documents
 

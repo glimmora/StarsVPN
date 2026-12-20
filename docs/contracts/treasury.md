@@ -50,21 +50,20 @@ only — executed history is immutable.
 ### 4.3 Spending gated by multisig + timelock
 
 Every spend is a queued action: propose → timelock delay (candidate duration) → execute, with the
-purpose recorded in the event. The launch administration is a **candidate 3-of-5 multisig**
-(candidate threshold and signer set, published at launch) — the same multisig family as
-[governance.md](governance.md) §4.4. The timelock gives the community an observation window before
-any outflow; cancellation is possible during the delay.
+recipient, amount, and execution deadline recorded in the event. The launch administration is a
+**candidate 3-of-5 multisig** (candidate threshold and signer set, published at launch) — the
+same multisig family as [governance.md](governance.md) §4.4. The timelock gives the community an
+observation window before any outflow; cancellation is possible during the delay.
 
 ### 4.4 Transparency events
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `TreasuryCredited` | source, amount wei, reason | genesis top-up and fee-share receipts |
-| `ReleaseScheduled` | tranche id, destination, amount wei, unlock time | schedule publication |
-| `ReleaseExecuted` | tranche id, destination, amount wei | executed outflow |
-| `SpendQueued` | spend id, purpose, amount wei, destination, executable after | timelocked spending |
-| `SpendExecuted` | spend id, destination, amount wei | executed spending |
-| `TreasuryPaused` / `TreasuryUnpaused` | scope, expiry | emergency pause lifecycle |
+| `TreasuryDeposit` | source indexed, amountWei | genesis top-up and fee-share receipts |
+| `WithdrawalQueued` | withdrawalId indexed, to indexed, amountWei, executableAfter | timelocked withdrawal queued (propose → delay → execute) |
+| `WithdrawalCanceled` | withdrawalId indexed | queued withdrawal canceled during the delay |
+| `TreasuryWithdrawal` | withdrawalId indexed, to indexed, amountWei | executed outflow |
+| `ReleaseScheduled` / `ReleaseExecuted`, `TreasuryPaused` / `TreasuryUnpaused` | tranche id, destination, amount wei, unlock time / scope, expiry | **NOT IMPLEMENTED IN THE SKELETON** — candidate release-schedule and emergency-pause families ([../../contracts/README.md](../../contracts/README.md)) |
 
 ### 4.5 Emergency pause policy
 

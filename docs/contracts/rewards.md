@@ -46,7 +46,7 @@ All values are native STV (18 decimals); there is no ERC-20 STV path (SPEC-CANON
 The distributor is **pull-based**: recipients call `claim` and receive STV only for balances
 already booked. No push transfers — no unsolicited transfers, no gas griefing of recipients, and
 no callback surface. Balance records are an append-only ledger: every credit and claim is
-reconstructible from `SharesCredited` and `Claimed` events; the contract balance must always cover
+reconstructible from `RewardsCredited` and `RewardsClaimed` events; the contract balance must always cover
 the sum of unclaimed balances (invariant, [security.md](security.md)).
 
 ### 4.3 No double-claim (per-session settlement marks)
@@ -74,18 +74,20 @@ Three locks prevent paying twice:
 
 ### 4.5 Governance-controlled parameters via timelock
 
-Split values live in the StarsGovernor parameter registry; changes are timelocked
-([governance.md](governance.md)). Every batch records the parameter version it settled under;
-already-booked balances are never recomputed when parameters change (ADR-0017 migration rule).
+In the skeleton, split values are candidate compile-time constants in `StarsConfig`
+(`FEE_SPLIT_VERSION`); every batch records the `splitVersion` it settled under, and already-booked
+balances are never recomputed when parameters change (ADR-0017 migration rule). Migrating live
+split reads to the timelocked StarsGovernor parameter registry ([governance.md](governance.md)) is
+a governance milestone.
 
 ### 4.6 Events catalog
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `SharesCredited` | `batchId`, `sessionId`, role, provider, amount wei | provider credit per session and role |
-| `PoolSharesCredited` | `batchId`, treasury/validator/security/ecosystem wei, parameter version | non-provider credit per batch |
-| `Claimed` | account, category, amount wei | payout execution |
-| `ValidatorPoolForwarded` | amount wei, destination | candidate onward distribution (when activated) |
+| `RewardsCredited` | `batchId` indexed, `sessionId` indexed, provider indexed, roleBit, amountWei | provider credit per session and role |
+| `PoolSharesCredited` | `batchId` indexed, pool indexed, category, amountWei | non-provider credit per batch; category: 0 treasury, 1 validator rewards, 2 security reserve, 3 ecosystem |
+| `RewardsClaimed` | account indexed, amountWei | payout of the caller's entire booked balance |
+| `ValidatorPoolForwarded` | amount wei, destination | **NOT IMPLEMENTED IN THE SKELETON** — candidate onward distribution (upstream native staking manager, ADR-0005) |
 
 ## 5. Dependencies
 

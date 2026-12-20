@@ -50,8 +50,9 @@ batches whose size caps are shared with accounting ([../contracts/accounting.md]
 3. **Escrow balance checks:** per-session claim totals covered by the session's locked escrow; the
    batch total covered by aggregate escrow.
 
-A rejected batch moves no funds and marks nothing (`BatchRejected` with a reason code); a corrected
-batch is a new submission.
+Rejection reverts atomically — the skeleton declares no `BatchRejected` event; rejection surfaces
+as Settlement__* revert errors, so a rejected batch moves no funds and marks nothing, and a
+corrected batch is a new submission.
 
 ### 4.3 Idempotency
 
@@ -65,8 +66,8 @@ off-chain accounting are worthless.
 Each settled batch total splits: providers **85%** (role sub-split from the receipts: entry 20% /
 middle 25% / exit 55% of the provider share), treasury **7%**, validator rewards **3%**, security
 reserve **3%**, ecosystem **2%** — computed in wei, with each split's rounding residue credited to
-the treasury (candidate policy, chosen for determinism). The parameter version is recorded on
-every batch event; settled history is never recomputed. Two-hop circuits leave a middle share
+the treasury (candidate policy, chosen for determinism). The candidate split version
+(`splitVersion`) is recorded on every batch event; settled history is never recomputed. Two-hop circuits leave a middle share
 unattributed — its redistribution or refund is an open question for governance before mainnet
 ([../contracts/rewards.md](../contracts/rewards.md) §7).
 
@@ -131,9 +132,9 @@ disputes blocking affected sessions; gas per maximal batch
 
 ## 9. Implementation status
 
-**PROPOSED** — the settlement design is complete; `contracts/` is a Foundry scaffold; nothing is
-implemented, audited, or deployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)). ERC-1271 PQ
-activation: **UPSTREAM DEPENDENCY**.
+**PROPOSED** — settlement is implemented at skeleton depth in `contracts/`, with the unit,
+invariant, and fuzz suites green ([SPEC-CANON.md §0](../../SPEC-CANON.md)); it is unaudited and
+not deployed. ERC-1271 PQ activation: **UPSTREAM DEPENDENCY**.
 
 ## 10. Related documents
 

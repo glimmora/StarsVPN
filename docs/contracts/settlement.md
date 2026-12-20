@@ -63,9 +63,11 @@ Split of each settled batch total: providers **85%**, treasury **7%**, validator
 security reserve **3%**, ecosystem **2%**; the provider share is sub-split by role from the
 receipts: entry **20%** / middle **25%** / exit **55%** of the provider share (SPEC-CANON §7).
 Splits are computed in wei; each split's rounding residue (bounded by the bucket count) is
-credited to the treasury share (candidate policy, chosen for determinism). Split values are read
-from the StarsGovernor parameter registry ([governance.md](governance.md)); the parameter version
-used is recorded on every batch event, and settled history is never recomputed (ADR-0017).
+credited to the treasury share (candidate policy, chosen for determinism). In the skeleton, split
+values are candidate compile-time constants in `StarsConfig` (`FEE_SPLIT_VERSION`); the recorded
+`splitVersion` anchors every batch event, and settled history is never recomputed (ADR-0017).
+Migrating live split reads to the StarsGovernor parameter registry ([governance.md](governance.md))
+is a governance milestone.
 
 ### 4.5 Dispute window before provider payout
 
@@ -94,11 +96,11 @@ tests and recorded before deployment ([../blockchain/gas-and-fees.md](../blockch
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `BatchSubmitted` | `batchId`, provider, session count, parameter version | batch arrival; window anchor |
-| `BatchRejected` | `batchId`, reason code | atomic rejection: duplicate ID, duplicate session claim, invalid signature, cap breach, non-monotonic, size cap |
-| `BatchSettled` | `batchId`, provider/treasury/validator/security/ecosystem wei, parameter version | credit booking |
-| `SessionSettled` | `sessionId`, provider, role, claimed wei | per-session claim mark |
-| `BatchFinalized` | `batchId`, STV moved to distributor | window closed; payout claimable |
+| `BatchSubmitted` | `batchId`, provider, sessionCount, splitVersion | batch arrival; window anchor; `splitVersion` is `StarsConfig.FEE_SPLIT_VERSION` (candidate split-scheme version, value 1) — not a governor parameter version |
+| `BatchRejected` | `batchId`, reason code | **NOT EMITTED IN THE SKELETON** — candidate design event; rejection is atomic by revert (`Settlement__*` errors): a rejected batch moves no funds and marks nothing |
+| `BatchSettled` | `batchId`, providerWei, treasuryWei, validatorWei, securityWei, ecosystemWei, splitVersion | credit booking |
+| `SessionSettled` | `sessionId`, provider, roleBit, claimedWei, providerWei | per-session claim mark; roleBit: 1 = entry, 2 = middle, 4 = exit |
+| `BatchFinalized` | `batchId`, movedWei, distributor | window closed; payout claimable |
 | `EscrowRefunded` | `escrowId`, client, amountWei | refund execution — cross-listing only: emitted by `EscrowVault.refund()` ([escrow.md §4.7](escrow.md)); Settlement emits no refund event |
 
 ### 4.9 Conservation invariants
@@ -145,8 +147,9 @@ sessions; conservation invariants under fuzzing
 
 ## 9. Implementation status
 
-**PROPOSED** — the contract design is complete; `contracts/` is a Foundry scaffold; nothing is
-implemented, audited, or deployed. ERC-1271 PQ activation is **UPSTREAM DEPENDENCY**.
+**PROPOSED** — `Settlement` is implemented at skeleton depth in `contracts/`, exercised by the
+settlement unit suite plus the invariant and fuzz campaigns (112 tests green repo-wide); it is
+unaudited and not deployed. ERC-1271 PQ activation is **UPSTREAM DEPENDENCY**.
 
 ## 10. Related documents
 
