@@ -59,5 +59,7 @@ jobs:
 
       # Test gate. -vvv prints full traces (reason strings, reverts) for failures,
       # which keeps first-run diagnostics useful for a fleet of contributors.
+      # The fixed seed makes PR failures reproducible; the nightly workflow stays
+      # unseeded by design (docs/testing/fuzzing.md §4.3).
       - name: Run contract tests
-        run: forge test -vvv
+        run: forge test -vvv --fuzz-seed 0x0000000000000000000000000000000000000000000000000000000000000001
