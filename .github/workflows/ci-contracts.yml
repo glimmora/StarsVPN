@@ -4,11 +4,19 @@
 # contract unit tests. This workflow runs when a push to main or a pull request
 # changes contracts/ or this workflow file itself.
 #
+# Gates, in order:
+#   1. forge fmt --check          — formatting (src/, test/, script/)
+#   2. forge build                — compilation
+#   3. forge build --sizes        — contract size report
+#   4. forge test                 — full suite: unit, fuzz AND invariant tests
+#   5. fuzz gate                  — 5000 runs per property (PR-gate run count)
+#
 # Notes:
 # - No secrets are required. The default GITHUB_TOKEN is sufficient and this
 #   workflow grants it only contents: read; the token is never echoed to logs.
 # - forge-std is VENDORED at contracts/lib/forge-std (plain files, no git
 #   submodules), so the build needs no network access and stays deterministic.
+#   No compiler cache path is configured, so no FOUNDRY_CACHE* variable is set.
 # - Nothing here deploys to any network and CI never holds deployment keys.
 
 name: "CI · contracts"
@@ -35,10 +43,10 @@ concurrency:
 
 jobs:
   build-and-test:
-    # Compile the Solidity sources and run the Foundry test suite.
-    name: forge build + forge test
+    # Format, compile, size-report and test the Solidity sources.
+    name: forge fmt + build + test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: contracts
@@ -52,14 +60,37 @@ jobs:
         with:
           version: stable
 
+      # Formatting gate: forge fmt covers src/, test/ and script/ by default.
+      # --check reports drift without rewriting any file, so a contribution
+      # that is not forge fmt-clean fails here instead of in review.
+      - name: Check Solidity formatting
+        run: forge fmt --check
+
       # Compilation gate. forge-std is vendored under contracts/lib/forge-std,
       # so this step needs no network access.
       - name: Compile contracts
         run: forge build
 
-      # Test gate. -vvv prints full traces (reason strings, reverts) for failures,
-      # which keeps first-run diagnostics useful for a fleet of contributors.
-      # The fixed seed makes PR failures reproducible; the nightly workflow stays
-      # unseeded by design (docs/testing/fuzzing.md §4.3).
-      - name: Run contract tests
+      # Size gate: prints the compiled size of every contract so a change that
+      # pushes a contract towards the EIP-170 limit is visible in the log of
+      # the run that caused it (the build is cached, so this is cheap).
+      - name: Report contract sizes
+        run: forge build --sizes
+
+      # Test gate: the FULL suite — unit tests, fuzz properties and the stateful
+      # invariant suites (InvariantTests, TreasuryRewardsInvariant) — at the
+      # default profile of foundry.toml (5000 fuzz runs per property, 200
+      # invariant runs at depth 50). -vvv prints full traces (reason strings,
+      # reverts) for failures, which keeps first-run diagnostics useful for a
+      # fleet of contributors. The fixed seed makes PR failures reproducible;
+      # the nightly workflow stays unseeded by design (docs/testing/fuzzing.md
+      # §4.3).
+      - name: Run contract tests (full suite incl. invariants)
         run: forge test -vvv --fuzz-seed 0x0000000000000000000000000000000000000000000000000000000000000001
+
+      # Fuzz gate at the documented PR-gate run count (docs/testing/fuzzing.md
+      # §4.3: 5000 runs per property). The count is repeated on the command line
+      # with forge 1.11's --fuzz-runs flag so this gate cannot silently weaken
+      # if the [fuzz] runs value in foundry.toml is ever lowered.
+      - name: Fuzz gate (5000 runs per property)
+        run: forge test --match-contract FuzzTests --fuzz-runs 5000 --fuzz-seed 0x0000000000000000000000000000000000000000000000000000000000000001 -vvv

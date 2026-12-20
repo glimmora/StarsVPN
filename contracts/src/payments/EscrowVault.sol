@@ -68,7 +68,9 @@ contract EscrowVault is Pausable, ReentrancyGuard {
     // Events (EscrowVault is the single emitter of escrow events)
     // ------------------------------------------------------------------
 
-    event EscrowLocked(uint256 indexed escrowId, address indexed client, bytes32 circuitHash, uint256 amountWei, bytes32 quoteHash);
+    event EscrowLocked(
+        uint256 indexed escrowId, address indexed client, bytes32 circuitHash, uint256 amountWei, bytes32 quoteHash
+    );
     event EscrowActivated(uint256 indexed escrowId);
     event EscrowReleased(uint256 indexed escrowId, bytes32 indexed batchId, uint256 amountWei);
     event EscrowPaidOut(uint256 indexed escrowId, address indexed distributor, uint256 amountWei);
@@ -261,7 +263,7 @@ contract EscrowVault is Pausable, ReentrancyGuard {
         }
         emit EscrowRefunded(escrowId, e.client, remaining);
 
-        (bool success, ) = e.client.call{value: remaining}("");
+        (bool success,) = e.client.call{value: remaining}("");
         if (!success) revert Escrow__TransferFailed();
     }
 
@@ -278,7 +280,11 @@ contract EscrowVault is Pausable, ReentrancyGuard {
      * @dev Single emitter: emits EscrowReleased here; the batch-side events
      *      (BatchSettled/BatchFinalized) are Settlement's.
      */
-    function releaseToSettlement(uint256 escrowId, uint256 amountWei, bytes32 batchId) external onlySettlement nonReentrant {
+    function releaseToSettlement(uint256 escrowId, uint256 amountWei, bytes32 batchId)
+        external
+        onlySettlement
+        nonReentrant
+    {
         EscrowRecord storage e = escrows[escrowId];
         if (!e.exists) revert Escrow__UnknownEscrow(escrowId);
         if (e.state != EscrowState.Active && e.state != EscrowState.Settled) {
@@ -319,7 +325,7 @@ contract EscrowVault is Pausable, ReentrancyGuard {
             e.state = EscrowState.Settled;
         }
         emit EscrowPaidOut(escrowId, distributor, amountWei);
-        (bool success, ) = distributor.call{value: amountWei}("");
+        (bool success,) = distributor.call{value: amountWei}("");
         if (!success) revert Escrow__TransferFailed();
     }
 
@@ -399,9 +405,8 @@ contract EscrowVault is Pausable, ReentrancyGuard {
         e.activeDisputeRef = bytes32(0);
         // Terminal state re-derivation: Settled only when every released claim
         // has been paid out; otherwise the record is Active again.
-        e.state = (e.claimedTotalWei > 0 && e.claimedTotalWei == e.paidOutWei)
-            ? EscrowState.Settled
-            : EscrowState.Active;
+        e.state =
+            (e.claimedTotalWei > 0 && e.claimedTotalWei == e.paidOutWei) ? EscrowState.Settled : EscrowState.Active;
         emit EscrowHoldReleased(escrowId, disputeRef, amount);
     }
 

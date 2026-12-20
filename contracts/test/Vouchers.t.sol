@@ -37,7 +37,9 @@ import {Vouchers} from "../src/payments/Vouchers.sol";
  */
 contract VouchersTest is Test {
     // Redeclared events (exact signatures) for vm.expectEmit assertions.
-    event VoucherAuthorized(bytes32 indexed sessionId, address indexed provider, uint256 nonce, uint256 cumulativeAmountWei);
+    event VoucherAuthorized(
+        bytes32 indexed sessionId, address indexed provider, uint256 nonce, uint256 cumulativeAmountWei
+    );
     event SettlementWired(address indexed settlement);
 
     // ------------------------------------------------------------------
@@ -333,9 +335,7 @@ contract VouchersTest is Test {
         // by one wei (revocation is session teardown and refund timeout,
         // never a voucher, micropayments.md §4.3).
         vm.expectRevert(
-            abi.encodeWithSelector(
-                Vouchers.Vouchers__AmountNotMonotonic.selector, SESSION, pExit, AMOUNT - 1, AMOUNT
-            )
+            abi.encodeWithSelector(Vouchers.Vouchers__AmountNotMonotonic.selector, SESSION, pExit, AMOUNT - 1, AMOUNT)
         );
         _record(SESSION, pExit, 2, AMOUNT - 1, expiry);
         _assertVoucher(SESSION, pExit, 1, AMOUNT, expiry);
@@ -347,9 +347,7 @@ contract VouchersTest is Test {
 
         // Dead by one second: the check is `expiry < block.timestamp`.
         vm.expectRevert(
-            abi.encodeWithSelector(
-                Vouchers.Vouchers__VoucherExpired.selector, SESSION, deadExpiry, block.timestamp
-            )
+            abi.encodeWithSelector(Vouchers.Vouchers__VoucherExpired.selector, SESSION, deadExpiry, block.timestamp)
         );
         _record(SESSION, pExit, 1, AMOUNT, deadExpiry);
         _assertVoucher(SESSION, pExit, 0, 0, 0);
@@ -373,18 +371,14 @@ contract VouchersTest is Test {
         // Fresh nonce + lower amount + dead expiry: the amount gate speaks
         // before the expiry gate.
         vm.expectRevert(
-            abi.encodeWithSelector(
-                Vouchers.Vouchers__AmountNotMonotonic.selector, SESSION, pExit, 0.4 ether, 0.5 ether
-            )
+            abi.encodeWithSelector(Vouchers.Vouchers__AmountNotMonotonic.selector, SESSION, pExit, 0.4 ether, 0.5 ether)
         );
         _record(SESSION, pExit, 4, 0.4 ether, deadExpiry);
 
         // Fresh nonce + non-decreasing amount + dead expiry: the expiry is
         // the last gate.
         vm.expectRevert(
-            abi.encodeWithSelector(
-                Vouchers.Vouchers__VoucherExpired.selector, SESSION, deadExpiry, block.timestamp
-            )
+            abi.encodeWithSelector(Vouchers.Vouchers__VoucherExpired.selector, SESSION, deadExpiry, block.timestamp)
         );
         _record(SESSION, pExit, 4, 0.5 ether, deadExpiry);
 

@@ -13,7 +13,7 @@ receipt collection for audit, and event subscriptions for escrow, settlement, an
 
 The SDK-level API, not platform UI. Contract ABIs: [contracts.md](contracts.md); control-plane
 messages underneath: [node-api.md](node-api.md); SDK packaging and versioning: [sdk.md](sdk.md);
-wire-level constants: planned `../clients/client-protocol.md`.
+wire-level protocol: [client-protocol.md](client-protocol.md).
 
 ## 3. Background & research
 
@@ -131,7 +131,7 @@ names in §4.6 are implemented (unaudited, undeployed). PQ smart-account tier:
 - [../contracts/escrow.md](../contracts/escrow.md) · [../contracts/micropayments.md](../contracts/micropayments.md) ·
   [../contracts/marketplace.md](../contracts/marketplace.md) · [../contracts/pricing.md](../contracts/pricing.md)
 - [../routing/exit-selection.md](../routing/exit-selection.md) · [../routing/route-selection.md](../routing/route-selection.md)
-- `../clients/client-protocol.md` (planned)
+- [client-protocol.md](client-protocol.md) (wire-level protocol)
 - [../adr/0016-micropayments.md](../adr/0016-micropayments.md) ·
   [../adr/0017-escrow-and-settlement.md](../adr/0017-escrow-and-settlement.md) ·
   [../adr/0020-client-architecture.md](../adr/0020-client-architecture.md)

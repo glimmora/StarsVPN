@@ -53,17 +53,10 @@ contract FuzzTests is StarsFixture {
         // max / BPS_SCALE already overflows the provider product).
         amount = boundAmount(amount, 0, type(uint256).max / StarsConfig.BPS_PROVIDERS);
 
-        (
-            uint256 providerWei,
-            uint256 treasuryWei,
-            uint256 validatorWei,
-            uint256 securityWei,
-            uint256 ecosystemWei
-        ) = settlement.splitAmounts(amount);
+        (uint256 providerWei, uint256 treasuryWei, uint256 validatorWei, uint256 securityWei, uint256 ecosystemWei) =
+            settlement.splitAmounts(amount);
 
-        assertEq(
-            providerWei + treasuryWei + validatorWei + securityWei + ecosystemWei, amount, "split closure"
-        );
+        assertEq(providerWei + treasuryWei + validatorWei + securityWei + ecosystemWei, amount, "split closure");
         assertLe(providerWei, amount, "provider share within the claim");
         assertLe(treasuryWei, amount, "treasury share within the claim");
         assertLe(validatorWei, amount, "validator share within the claim");
@@ -127,9 +120,7 @@ contract FuzzTests is StarsFixture {
      * @dev recordVoucher is onlySettlement, so the harness pranks the wired
      *      Settlement contract — the only caller that can ever write vouchers.
      */
-    function test_voucher_nonceMonotonicity(bytes32 sessionId, address provider, uint256 nonce, uint256 amount)
-        public
-    {
+    function test_voucher_nonceMonotonicity(bytes32 sessionId, address provider, uint256 nonce, uint256 amount) public {
         nonce = boundAmount(nonce, 1, 2 ** 64);
         amount = boundAmount(amount, 0, 1 ether);
         uint256 expiry = block.timestamp + 1 days;
@@ -154,9 +145,7 @@ contract FuzzTests is StarsFixture {
         // ...and so is any strictly lower nonce (N / 2 < N for every N >= 1).
         uint256 staleNonce = nonce / 2;
         vm.expectRevert(
-            abi.encodeWithSelector(
-                Vouchers.Vouchers__StaleNonce.selector, sessionId, provider, staleNonce, nonce
-            )
+            abi.encodeWithSelector(Vouchers.Vouchers__StaleNonce.selector, sessionId, provider, staleNonce, nonce)
         );
         vm.prank(address(settlement));
         vouchers.recordVoucher(sessionId, provider, staleNonce, amount, expiry);
@@ -204,9 +193,7 @@ contract FuzzTests is StarsFixture {
         // A voucher dead by expiryOffset seconds is rejected...
         uint256 deadExpiry = block.timestamp - expiryOffset;
         vm.expectRevert(
-            abi.encodeWithSelector(
-                Vouchers.Vouchers__VoucherExpired.selector, sessionId, deadExpiry, block.timestamp
-            )
+            abi.encodeWithSelector(Vouchers.Vouchers__VoucherExpired.selector, sessionId, deadExpiry, block.timestamp)
         );
         vm.prank(address(settlement));
         vouchers.recordVoucher(sessionId, pEntry, 2, 0, deadExpiry);
@@ -256,9 +243,7 @@ contract FuzzTests is StarsFixture {
         sessionIds[0] = sessionId;
 
         _assertUntouchedEscrow(escrowId, lockAmount);
-        vm.expectRevert(
-            abi.encodeWithSelector(Settlement.Settlement__VoucherOverCap.selector, sessionId, claimAmount)
-        );
+        vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__VoucherOverCap.selector, sessionId, claimAmount));
         vm.prank(pEntry);
         settlement.submitBatch(pEntry, sessionIds, claims, bytes32(0));
         _assertUntouchedEscrow(escrowId, lockAmount);
@@ -404,11 +389,7 @@ contract FuzzTests is StarsFixture {
             );
             vm.prank(outsider);
             registry.register(roles, keccak256("fuzz-role-floors-endpoint"));
-            assertEq(
-                uint8(registry.stateOf(outsider)),
-                uint8(ProviderRegistry.ProviderState.None),
-                "no record created"
-            );
+            assertEq(uint8(registry.stateOf(outsider)), uint8(ProviderRegistry.ProviderState.None), "no record created");
             assertEq(registry.providerCount(), countBefore, "rejected registration is not counted");
         }
     }
@@ -432,9 +413,7 @@ contract FuzzTests is StarsFixture {
         assertEq(registry.providerCount(), countBefore + 1, "one registration");
 
         // The same identity cannot register again — even with different arguments.
-        vm.expectRevert(
-            abi.encodeWithSelector(ProviderRegistry.ProviderRegistry__AlreadyRegistered.selector, outsider)
-        );
+        vm.expectRevert(abi.encodeWithSelector(ProviderRegistry.ProviderRegistry__AlreadyRegistered.selector, outsider));
         vm.prank(outsider);
         registry.register(roles % 7 + 1, commitment ^ bytes32(uint256(1)));
         assertEq(registry.providerCount(), countBefore + 1, "duplicate rejected, count unchanged");
@@ -566,9 +545,7 @@ contract FuzzTests is StarsFixture {
             vm.prank(pEntry);
             registry.publishPrices(StarsConfig.ROLE_ENTRY, perGb, perMinute);
         } else if (perGb > capGb) {
-            vm.expectRevert(
-                abi.encodeWithSelector(ProviderRegistry.Pricing__AboveSanityCap.selector, perGb, capGb)
-            );
+            vm.expectRevert(abi.encodeWithSelector(ProviderRegistry.Pricing__AboveSanityCap.selector, perGb, capGb));
             vm.prank(pEntry);
             registry.publishPrices(StarsConfig.ROLE_ENTRY, perGb, perMinute);
         } else if (perMinute > capMinute) {
@@ -634,9 +611,7 @@ contract FuzzTests is StarsFixture {
             bytes32 flippedId = keccak256(abi.encode(pMiddle, sessionIds, claims, receiptsRoot));
             assertNotEq(flippedId, batchId, "provider is hashed into the batchId");
             vm.expectRevert(
-                abi.encodeWithSelector(
-                    Settlement.Settlement__InvalidVoucherSignature.selector, sessionId, pMiddle
-                )
+                abi.encodeWithSelector(Settlement.Settlement__InvalidVoucherSignature.selector, sessionId, pMiddle)
             );
             vm.prank(pMiddle);
             settlement.submitBatch(pMiddle, sessionIds, claims, receiptsRoot);

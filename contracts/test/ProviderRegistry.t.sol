@@ -61,9 +61,7 @@ contract ProviderRegistryTest is Test {
         vm.prank(provider);
         registry.register(StarsConfig.ROLE_ENTRY, COMMITMENT);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(ProviderRegistry.ProviderRegistry__AlreadyRegistered.selector, provider)
-        );
+        vm.expectRevert(abi.encodeWithSelector(ProviderRegistry.ProviderRegistry__AlreadyRegistered.selector, provider));
         vm.prank(provider);
         registry.register(StarsConfig.ROLE_EXIT, COMMITMENT);
     }
@@ -77,9 +75,7 @@ contract ProviderRegistryTest is Test {
     function test_activate_requires_registration() public {
         vm.expectRevert(
             abi.encodeWithSelector(
-                ProviderRegistry.ProviderRegistry__InvalidState.selector,
-                provider,
-                ProviderRegistry.ProviderState.None
+                ProviderRegistry.ProviderRegistry__InvalidState.selector, provider, ProviderRegistry.ProviderState.None
             )
         );
         vm.prank(provider);
@@ -128,7 +124,9 @@ contract ProviderRegistryTest is Test {
 
         // Role not held.
         vm.expectRevert(
-            abi.encodeWithSelector(ProviderRegistry.ProviderRegistry__RoleNotHeld.selector, provider, StarsConfig.ROLE_EXIT)
+            abi.encodeWithSelector(
+                ProviderRegistry.ProviderRegistry__RoleNotHeld.selector, provider, StarsConfig.ROLE_EXIT
+            )
         );
         vm.prank(provider);
         registry.publishPrices(StarsConfig.ROLE_EXIT, 0.1 ether, 0.001 ether);
@@ -141,9 +139,7 @@ contract ProviderRegistryTest is Test {
         // Sanity cap breach (per-GB above the candidate 1 STV/GB cap).
         vm.expectRevert(
             abi.encodeWithSelector(
-                ProviderRegistry.Pricing__AboveSanityCap.selector,
-                2 ether,
-                StarsConfig.PRICE_SANITY_CAP_PER_GB_WEI
+                ProviderRegistry.Pricing__AboveSanityCap.selector, 2 ether, StarsConfig.PRICE_SANITY_CAP_PER_GB_WEI
             )
         );
         vm.prank(provider);

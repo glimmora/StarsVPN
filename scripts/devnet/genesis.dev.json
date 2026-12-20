@@ -1,0 +1,58 @@
+{
+  "config": {
+    "chainId": 42661,
+    "homesteadBlock": 0,
+    "eip150Block": 0,
+    "eip155Block": 0,
+    "eip158Block": 0,
+    "byzantiumBlock": 0,
+    "constantinopleBlock": 0,
+    "petersburgBlock": 0,
+    "istanbulBlock": 0,
+    "berlinBlock": 0,
+    "londonBlock": 0,
+    "feeConfig": {
+      "gasLimit": 15000000,
+      "targetBlockRate": 2,
+      "minBaseFee": 25000000000,
+      "targetGas": 8000000
+    },
+    "warpConfig": {
+      "blockTimestamp": 0,
+      "requirePrimaryNetworkSigners": false
+    }
+  },
+  "alloc": {
+    "0xA63675A59Be5cc89FcaFd36BaAf8e1371fa8918D": {
+      "balance": "8400000000000000000000000"
+    },
+    "0xb7676D3b1a9B38Ea539F1907B999074c7c77973F": {
+      "balance": "3150000000000000000000000"
+    },
+    "0xa91FaCbA2eA079eC1945831b2BEd89D303f46fe5": {
+      "balance": "3150000000000000000000000"
+    },
+    "0x38F9B83bD9E1C4531c01A6AF305F77731dd834DB": {
+      "balance": "2520000000000000000000000"
+    },
+    "0xF9fC5c87B58537EFeAE36E58Eb333DcA209ffDfa": {
+      "balance": "2100000000000000000000000"
+    },
+    "0xC30a2291B8A3464E3951eC2cA07667E28603bb5d": {
+      "balance": "1050000000000000000000000"
+    },
+    "0x596Eb5d74300723BeDF5FA60E49Adcc48CE80Bb0": {
+      "balance": "630000000000000000000000"
+    }
+  },
+  "nonce": "0x0",
+  "timestamp": "0x0",
+  "extraData": "0x00",
+  "gasLimit": "0xe4e1c0",
+  "difficulty": "0x0",
+  "mixHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "coinbase": "0x0000000000000000000000000000000000000000",
+  "number": "0x0",
+  "gasUsed": "0x0",
+  "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000"
+}

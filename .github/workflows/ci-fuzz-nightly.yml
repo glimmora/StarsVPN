@@ -14,9 +14,10 @@
 #   manually via workflow_dispatch.
 # - Concurrency never cancels an in-flight nightly run (cancel-in-progress is
 #   false): two overlapping campaigns must both complete and report.
-# - Failure artifacts (fuzz counterexamples under contracts/fuzzy, plus
-#   contracts/cache and contracts/out) are uploaded only when the campaign
-#   fails and are retained for 7 days.
+# - Failure artifacts (the forge fuzz/invariant failure corpora, which forge
+#   1.11 persists under contracts/cache/fuzz and contracts/cache/invariant,
+#   plus contracts/fuzzy for older layouts and contracts/out) are uploaded only
+#   when the campaign fails and are retained for 7 days.
 # - No secrets are required. The default GITHUB_TOKEN is sufficient and this
 #   workflow grants it only contents: read; the token is never echoed to logs.
 
@@ -57,14 +58,44 @@ jobs:
         with:
           version: stable
 
+      # Guard: the documented nightly settings (docs/testing/fuzzing.md §4.3,
+      # docs/testing/invariant-testing.md §4.2) are 50000 fuzz runs per property
+      # and 50000 invariant runs at depth 500, carried by the `nightly` profile
+      # of contracts/foundry.toml. The resolved profile is checked before the
+      # campaign starts, so a config edit that weakens the campaign fails here
+      # instead of silently running a shallower fuzz.
+      - name: Verify nightly campaign settings (50000 runs × depth 500)
+        run: |
+          set -euo pipefail
+          config="$(mktemp)"
+          FOUNDRY_PROFILE=nightly forge config --json > "${config}"
+          python3 - "${config}" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as fh:
+              cfg = json.load(fh)
+          checks = [
+              ("fuzz runs", cfg["fuzz"]["runs"], 50000),
+              ("invariant runs", cfg["invariant"]["runs"], 50000),
+              ("invariant depth", cfg["invariant"]["depth"], 500),
+          ]
+          wrong = [(name, got, want) for name, got, want in checks if got != want]
+          if wrong:
+              for name, got, want in wrong:
+                  print("FAIL: nightly profile %s is %s; the documented value is %s." % (name, got, want))
+              sys.exit(1)
+          print("OK: nightly profile resolves to 50000 fuzz runs and 50000 invariant runs at depth 500.")
+          PY
+
       # Deep campaign. FOUNDRY_PROFILE=nightly selects the deep profile from
-      # foundry.toml (runs = 50000, invariant depth = 500). No --fuzz-seed is
-      # passed on purpose: nightly must be unseeded. -vvv prints full failure
-      # traces (counterexample calls, reverts) for triage.
+      # foundry.toml (runs = 50000, invariant runs = 50000, depth = 500). No
+      # --fuzz-seed is passed on purpose: nightly must be unseeded. -vvv prints
+      # full failure traces (counterexample calls, reverts) for triage.
       - name: Deep fuzz + invariant campaign (nightly profile)
         run: FOUNDRY_PROFILE=nightly forge test -vvv
 
-      # Persist failure artifacts (counterexample files, fuzz cache, build
+      # Persist failure artifacts (counterexample corpus, fuzz cache, build
       # output) for triage; kept 7 days, then deleted by GitHub.
       - name: Upload fuzz failure artifacts
         if: failure()
@@ -73,6 +104,8 @@ jobs:
           name: nightly-fuzz-failures-${{ github.run_id }}
           path: |
             contracts/fuzzy/**
+            contracts/cache/fuzz/**
+            contracts/cache/invariant/**
             contracts/cache/**
             contracts/out/**
           if-no-files-found: ignore

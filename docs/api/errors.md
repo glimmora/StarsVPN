@@ -36,7 +36,10 @@ Registry rules (frozen):
 
 - Codes are unsigned 16-bit **decimal** numbers. Hexadecimal notation is forbidden in this
   registry: the retired `0x0NNN` scheme collided with the `stars-crypto` suite identifiers
-  (`0x0101`, `0x0201`, `0x0301`), so hex error codes must never return.
+  (`0x0101`, `0x0201`, `0x0301`; the one numeric value the two spaces still share, suite
+  `0x0401` = 1025, is recorded in §4.5), so hex error codes must never return.
+- Suite identifiers never consume error numbers: a suite id whose value equals a §4.2 code is
+  rejected at registry review, and the separation is pinned by the guard tests named in §4.6.
 - `0` = `OK`: success or user-initiated teardown — never an error.
 - Ranges: 1000–1999 client protocol & control plane (wire; node-signed `ERROR`/`TEARDOWN` reason);
   2000–2999 node operator API + public-RPC envelope (HTTP-mapped); 3000–3999 SDK mapping of known
@@ -155,7 +158,18 @@ wire). Meanings and Solidity-error mappings are normative here and referenced by
 | 3074 | NOTHING_TO_CLAIM | no claimable rewards | revert decode | Rewards__NothingToClaim |
 | 3075 | REWARDS_INVALID_CATEGORY | unknown rewards category | revert decode | Rewards__InvalidCategory |
 | 3080 | TRANSFER_FAILED | native STV transfer reverted | revert decode | Escrow__TransferFailed, Staking__TransferFailed, Treasury__TransferFailed, Rewards__TransferFailed |
-| 3085 | WIRING_INVALID | deploy-time wiring error | revert decode | `*__WiringZeroAddress` and the `*AlreadyWired`/`*NotWired` family, `Escrow__RewardsNotWired` |
+| 3085 | WIRING_INVALID | wiring error: zero dependency address, dependency wired twice, or call before a dependency is wired | revert decode | `*__WiringZeroAddress` (Disputes, Escrow, ProviderRegistry, Rewards, Settlement, Vouchers) and the `*AlreadyWired` / `*NotWired` family (Escrow, ProviderRegistry, Rewards, Settlement, Vouchers) |
+| 3086 | DISPUTE_UNKNOWN_CIRCUIT | circuit has no escrow, so it cannot be disputed | revert decode | Disputes__UnknownCircuit |
+| 3087 | DISPUTE_UNKNOWN | dispute id does not exist | revert decode | Disputes__UnknownDispute |
+| 3088 | DISPUTE_NOT_CLIENT | filer is neither the escrow client nor an authorized settlement caller | revert decode | Disputes__NotClient |
+| 3089 | DISPUTE_NOT_RESOLVER | resolve call by an address that holds no resolver role | revert decode | Disputes__NotResolver |
+| 3090 | DISPUTE_NOT_PARTY | escalation by a caller that is neither the filer, the provider, nor a resolver | revert decode | Disputes__NotParty |
+| 3091 | DISPUTE_ALREADY_OPEN | an open dispute already exists for the circuit | revert decode | Disputes__DisputeAlreadyOpen |
+| 3092 | DISPUTE_INVALID_STATE | dispute operation illegal in the dispute's current state | revert decode | Disputes__InvalidState |
+| 3093 | DISPUTE_INVALID_OUTCOME | requested outcome is not a resolved state | revert decode | Disputes__InvalidOutcome |
+| 3094 | DISPUTE_PROVIDER_NOT_IN_CIRCUIT | disputed provider holds no role in the circuit's escrow | revert decode | Disputes__ProviderNotInCircuit |
+| 3095 | DISPUTE_AMOUNT_OVER_REMAINING | disputed amount exceeds the escrow's refundable remainder | revert decode | Disputes__AmountOverRemaining |
+| 3096 | DISPUTE_TOO_EARLY | escalation/expiry timeout not yet elapsed | revert decode | Disputes__TooEarly |
 | 3999 | UNKNOWN_REVERT | unmapped revert data — passed through raw | revert decode | n/a |
 | 4001 | KILL_SWITCH_ENGAGED | kill switch blocking all traffic | client local | n/a |
 | 4002 | TUNNEL_INTERFACE_ERROR | TUN/Wintun/NetworkExtension failure | client local | n/a |
@@ -165,18 +179,34 @@ wire). Meanings and Solidity-error mappings are normative here and referenced by
 | 5003 | INSUFFICIENT_STV | insufficient native STV balance | client local | n/a |
 | 5004 | WALLET_SIGNATURE_REFUSED | user/wallet refused signature | client local | n/a |
 | 5005 | ERC1271_UNAVAILABLE | smart-account validation unavailable | client local | n/a |
-| 9000 | INVALID_INPUT | malformed/invalid argument | HTTP 400 (wire: use 1020) | Staking__ZeroAddress, Escrow__ZeroAmount, Escrow__ZeroProvider, Treasury__ZeroAmount, Treasury__ZeroAddress, Marketplace__ZeroAddress, Ownable2Step__ZeroAddress, Pausable__ExpectedPause |
+| 9000 | INVALID_INPUT | malformed/invalid argument | HTTP 400 (wire: use 1020) | Staking__ZeroAddress, Escrow__ZeroAmount, Escrow__ZeroProvider, Disputes__ZeroAddress, Disputes__ZeroAmount, Disputes__ZeroEvidenceHash, Treasury__ZeroAmount, Treasury__ZeroAddress, Marketplace__ZeroAddress, Ownable2Step__ZeroAddress, Pausable__ExpectedPause |
 | 9001 | UNAUTHORIZED | caller not permitted | HTTP 401 | Ownable2Step__NotOwner, Ownable2Step__NotPendingOwner, Escrow__NotSettlement, Vouchers__NotSettlement, Rewards__NotSettlement |
 | 9002 | NOT_FOUND | unknown resource/endpoint/id | HTTP 404 | n/a |
 | 9003 | PAUSED | contract or subsystem paused | HTTP 503 | Pausable__EnforcedPause |
 | 9004 | REENTRANCY | reentrant call | HTTP 409 | ReentrancyGuard__ReentrantCall |
 | 9005 | INTERNAL | unexpected internal error | HTTP 500 | n/a |
 
-Retired pre-freeze (never assigned a number): `AUTH_SIGNATURE_INVALID` → use `1017 SIGNATURE_INVALID`.
+**Ownership.** Every code has exactly one owner — the component that emits it. 1000–1999 is
+owned by `stars-proto` (`stars_proto::Error`, the node/client wire vocabulary, pinned by
+`node/crates/stars-proto/tests/proto_roundtrip.rs`); 2000–2999 by the node operator API and the
+public-RPC envelope; 3000–3999 and 9000–9999 by the SDK revert decoder; 4000–4999 and 5000–5999
+by the client platform and wallet layers. The `Solidity error` cell has one reading fixed by the
+row's surface: on a `revert decode` row it is the decode target — every on-chain selector maps to
+exactly one such row, and one row may list several selectors only when they denote the identical
+condition across contracts (3080, 3085, 9000, 9001). On a `wire` or `client local` row the cell
+names the on-chain condition that motivated the node's or the client's reason and is never a
+decode target, so a selector that appears on both a 1000-range and a 3000-range row (for example
+`Escrow__UnknownEscrow`, 1031 and 3031) decodes to the 3000-range code only.
 
-Note on `3004 RESERVED`: the slashing-evidence check has no Solidity error today —
-`Staking__NotEvidenceBased` is not implemented (no slashing entry point exists in
-`contracts/src`); the number is reserved and will never be reassigned.
+**3000-range blocks.** The range is allocated by contract family so that a family's codes stay
+adjacent. Unlisted numbers inside a block are unassigned — not deletions — and remain available
+to that block: 3000–3009 escrow funding, voucher caps/nonces and the pricing rate limit (3004
+reserved, §4.5); 3010–3019 `ProviderStaking`; 3020–3028 `ProviderRegistry`; 3029–3030
+`Pricing`; 3031–3038 `EscrowVault`; 3040–3051 and 3055–3056 `Settlement` and `Vouchers`;
+3060–3063 `StarsGovernor`; 3065–3067 `Treasury`; 3068 `Marketplace`; 3070–3075
+`RewardsDistributor`; 3080 and 3085 cross-contract transfer and wiring failures; 3086–3099
+`Disputes`; 3999 the `UNKNOWN_REVERT` sentinel. Reserved numbers and identifier collisions are
+recorded in §4.5; the procedure for adding a row is §4.6.
 
 ### 4.3 Diagnostics privacy
 
@@ -195,6 +225,79 @@ design ([../cryptography/protocol-versioning.md](../cryptography/protocol-versio
    compatibility matrix ([../cryptography/protocol-versioning.md](../cryptography/protocol-versioning.md) §4.3).
 5. On-chain custom errors are **not** in the numeric registry; the 3000-series entries are SDK
    conveniences, and unmapped reverts stay raw (`UNKNOWN_REVERT`).
+
+### 4.5 Reserved and collision notes
+
+- **Suite identifiers versus error codes.** Suite identifiers (the `stars-crypto` registry:
+  `0x0101`, `0x0102`, `0x0201`, `0x0301`, `0x0401`) and error codes are independent 16-bit
+  spaces that never share a field: a suite id travels in handshake and signature fields in
+  hexadecimal notation, an error code inside a signed `ERROR`/`TEARDOWN` envelope or an HTTP
+  envelope as a decimal. As plain numbers the two spaces currently share exactly one value:
+  suite `0x0401` (the ML-DSA-65 node-identity signature suite) = 1025 = `AEAD_AUTH_FAILED`.
+  This is a value overlap only, not an aliasing of meanings, and no code path compares a suite id
+  with an error code. `suite_and_error_code_value_overlap_is_limited_to_the_known_collision`
+  (§4.6) pins the overlap to that single value.
+- **New suites must not consume error numbers.** A suite id whose value equals a §4.2 code is
+  rejected at registry review, because it would widen the overlap the guard test pins. The
+  risk is concrete: suite ids `0x0401`–`0x0FFF` fall numerically inside the error ranges
+  1000–4095 (for example `0x0C01` = 3073 `REWARDS_LENGTH_MISMATCH`), so every new suite row
+  is checked against §4.2 before it is added.
+- **3004 RESERVED.** The slashing-evidence check has no Solidity error today —
+  `Staking__NotEvidenceBased` is not implemented (no slashing entry point exists in
+  `contracts/src`). The number is reserved, never reassigned, and if slashing ships its
+  evidence error takes 3004 without renumbering anything else.
+- **Retired pre-freeze name.** `AUTH_SIGNATURE_INVALID` was never assigned a number; use
+  `1017 SIGNATURE_INVALID`.
+- **Unassigned versus reserved.** A number absent from §4.2 inside a range is unassigned and
+  remains available to its block (§4.2); 3004 is the only number that is reserved rather than
+  unassigned, and the retired hexadecimal scheme (`0x0NNN`) is never a source of numbers.
+
+### 4.6 Registry maintenance procedure
+
+Adding a code is one change, made in this order:
+
+1. **Search for collisions.** Grep the candidate number and name across this file,
+   `contracts/src` (NatSpec `@notice code NNNN NAME` or `candidate NNNN NAME`) and `node/crates`.
+   For a suite-related change also run `cargo test -p stars-crypto --test registry_conformance`
+   from `node/`: a suite id equal to an error number fails the overlap guard (§4.5).
+2. **Pick the range and block.** Choose the range by surface (§4.1) and, inside 3000–3999, the
+   contract-family block (§4.2); take the next unassigned number of that block. Never reuse a
+   number, never rename, never renumber.
+3. **Update the table.** Append one row to §4.2 with a decimal `Code`, an upper-snake `Name` that
+   is unique in the registry, a `Meaning` that names the condition and its owner unambiguously,
+   the `Surface`, and the Solidity selector for revert-decode rows (`n/a` otherwise). Other
+   documents reproduce the name only ([../clients/client-protocol.md](../clients/client-protocol.md)
+   §4.7 mirrors the wire subset). Until the row exists a contract may carry the number only as a
+   `candidate` in NatSpec.
+4. **Add the test.** For 1000–1999 add the `stars_proto::Error` variant with its
+   `/// 10XX — meaning` doc comment and extend `all_registry_errors()` in
+   `node/crates/stars-proto/tests/proto_roundtrip.rs` in the same change. For 3000–3999 and
+   9000–9999 add the selector-to-code case to the SDK decoder test and a reverting test under
+   `contracts/test`. For suite identifiers extend
+   `node/crates/stars-crypto/tests/registry_conformance.rs`.
+
+Two guard tests pin §4.2; both must pass after any edit to this file:
+
+- `node/crates/stars-crypto/tests/registry_conformance.rs` (suite/error separation):
+  `error_registry_codes_are_decimal_only` (every §4.2 code is a plain decimal and no hexadecimal
+  literal in §4.2 aliases a code), `suite_ids_cited_by_the_error_doc_are_registered` (§4.1 still
+  cites `0x0101`, `0x0201`, `0x0301` and records the retirement),
+  `no_suite_id_literal_in_the_agility_doc_collides_with_an_error_code`, and
+  `suite_and_error_code_value_overlap_is_limited_to_the_known_collision` (§4.5). The test
+  delimits §4.1 and §4.2 by the literal headings `### 4.1 Wire representation and registry rules`,
+  `### 4.2 Registry (canonical)` and `### 4.3 Diagnostics privacy`, and treats every pipe row
+  between the last two as a code row: those three heading strings are frozen, §4.2 holds exactly
+  one table, and no `0xNNNN` literal may appear inside it.
+- `node/crates/stars-proto/tests/proto_roundtrip.rs`, test
+  `registry_codes_and_meanings_match_errors_md_section_4_2`: parses every
+  `| Code | Name | Meaning | … |` row of §4.2 by plain string splitting (decimal codes, at
+  least three columns) and asserts that each `stars_proto::Error` variant appears exactly once by
+  code and by name, that the meaning cell carries the variant's distinctive stems, and that the
+  1000–1999 range holds exactly the crate's codes. A 1000-range row without the crate variant
+  (or the reverse) fails it; 3000-range and 9000-range appends do not touch the crate.
+
+Run both from `node/`: `cargo test -p stars-proto --test proto_roundtrip` and
+`cargo test -p stars-crypto --test registry_conformance`.
 
 ## 5. Dependencies
 
@@ -218,15 +321,20 @@ permitted. No implementation emits any of these codes on a wire today.
 Registry-generation consistency across platforms (one source, five consumers); unknown-code
 pass-through; deprecated-code continued parsing; mismatch-code emission in every fail-closed
 context ([../cryptography/protocol-versioning.md](../cryptography/protocol-versioning.md) §8);
-negative tests asserting no `detail` field ever carries client-identifying data.
+negative tests asserting no `detail` field ever carries client-identifying data. Two guard tests
+pin §4.2 to the code (§4.6): `registry_conformance.rs` for the suite/error separation and
+`proto_roundtrip.rs` for the 1000-range lockstep with `stars-proto`.
 
 ## 9. Implementation status
 
 **PROPOSED** — registry canonical (§4.1, §4.2); names from
 [../cryptography/protocol-versioning.md](../cryptography/protocol-versioning.md) §4.5 included
 verbatim. `node/crates/stars-proto/src/lib.rs` implements the 1000-range registry, and its test
-`registry_codes_match_errors_md` pins the numbers and names in lockstep with this file; no client,
-node, or SDK emits any code on a wire yet ([SPEC-CANON.md](../../SPEC-CANON.md) §0).
+`registry_codes_match_errors_md` pins the numbers and names in lockstep with this file; the two
+guard tests of §4.6 (`registry_conformance.rs`, `proto_roundtrip.rs`) parse §4.2 directly. The
+3000-range rows are SDK revert-decode mappings of the Solidity errors declared in
+`contracts/src` (Disputes rows 3086–3096 included); no client, node, or SDK emits any code on a
+wire yet ([SPEC-CANON.md](../../SPEC-CANON.md) §0).
 
 ## 10. Related documents
 

@@ -10,6 +10,8 @@
 #      the repository root (vendored third-party code is ignored).
 #   2. Offline verification that RELATIVE Markdown links in changed files
 #      resolve to paths that exist in this repository.
+#   3. Placeholder-marker guard: tracked Markdown must not contain
+#      TODO/FIXME/XXX/TBD/lorem ipsum/【 (SPEC-CANON.md §13 rule 4).
 #
 # Why external (http/https) link checks are OFF by default:
 # - They are non-deterministic: rate limits, bot walls and third-party
@@ -178,3 +180,38 @@ jobs:
 
           sys.exit(main(sys.argv[1]))
           PY
+
+  placeholder-guard:
+    # Content gate: SPEC-CANON.md §13 rule 4 forbids placeholder junk in this
+    # repository. Every Markdown file under docs/, the root README.md and
+    # SPEC-CANON.md must be free of TODO/FIXME/XXX/TBD/lorem ipsum/【 markers —
+    # unknowns are written as explicit open questions instead.
+    name: placeholder markers (SPEC-CANON §13 rule 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # Fast and deterministic: grep -rEn over the documentation corpus only.
+      # The checkout contains tracked files only, so this scan covers exactly
+      # the tracked Markdown. Vendored third-party code (contracts/lib,
+      # node_modules, target) is excluded, and the allowlist keeps the single
+      # canon line that DEFINES the rule (SPEC-CANON.md:189) plus the PR
+      # template that restates it for authors.
+      - name: Fail on forbidden placeholder markers
+        run: |
+          set -euo pipefail
+          pattern='TODO|FIXME|XXX|TBD|lorem ipsum|【'
+          allowlist='^(SPEC-CANON\.md:189:|\.github/PULL_REQUEST_TEMPLATE\.md:)'
+          hits="$(grep -rEn --include='*.md' \
+            --exclude-dir=lib --exclude-dir=node_modules \
+            --exclude-dir=target --exclude-dir=vendor --exclude-dir=.git \
+            -e "${pattern}" docs README.md SPEC-CANON.md \
+            | grep -Ev "${allowlist}" || true)"
+          if [ -n "${hits}" ]; then
+            echo "::error::Forbidden placeholder marker(s) found in tracked Markdown:"
+            printf '%s\n' "${hits}"
+            exit 1
+          fi
+          echo "OK: no forbidden placeholder markers in docs/, README.md, SPEC-CANON.md."

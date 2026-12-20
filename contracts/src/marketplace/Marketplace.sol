@@ -105,10 +105,14 @@ contract Marketplace {
         if (r.state != ProviderRegistry.ProviderState.Active) return false;
         if ((r.roles & roleBit) == 0) return false;
         if (!staking.meetsRoleFloor(provider, roleBit)) return false;
-        if (r.capacityUpdatedAt == 0 || block.timestamp > r.capacityUpdatedAt + CAPACITY_FRESHNESS_WINDOW) return false;
+        if (r.capacityUpdatedAt == 0 || block.timestamp > r.capacityUpdatedAt + CAPACITY_FRESHNESS_WINDOW) {
+            return false;
+        }
         ProviderRegistry.RolePrice memory p = registry.rolePriceOf(provider, roleBit);
         if (p.updatedAt == 0 || block.timestamp > p.updatedAt + PRICE_FRESHNESS_WINDOW) return false;
-        if (r.endpointUpdatedAt == 0 || block.timestamp > r.endpointUpdatedAt + ENDPOINT_FRESHNESS_WINDOW) return false;
+        if (r.endpointUpdatedAt == 0 || block.timestamp > r.endpointUpdatedAt + ENDPOINT_FRESHNESS_WINDOW) {
+            return false;
+        }
         return true;
     }
 
@@ -195,9 +199,18 @@ contract Marketplace {
         q.validUntil = validUntil;
         q.quoteHash = keccak256(
             abi.encode(
-                hops[0].provider, hops[0].perGbWei, hops[0].perMinuteWei, hops[0].priceVersion,
-                hops[1].provider, hops[1].perGbWei, hops[1].perMinuteWei, hops[1].priceVersion,
-                hops[2].provider, hops[2].perGbWei, hops[2].perMinuteWei, hops[2].priceVersion,
+                hops[0].provider,
+                hops[0].perGbWei,
+                hops[0].perMinuteWei,
+                hops[0].priceVersion,
+                hops[1].provider,
+                hops[1].perGbWei,
+                hops[1].perMinuteWei,
+                hops[1].priceVersion,
+                hops[2].provider,
+                hops[2].perGbWei,
+                hops[2].perMinuteWei,
+                hops[2].priceVersion,
                 StarsConfig.BPS_PLATFORM_FEE_TOTAL,
                 StarsConfig.FEE_SPLIT_VERSION,
                 validUntil

@@ -28,3 +28,7 @@ stars-wire = { path = "../stars-wire" }
 # rand_core: CryptoRng/TryCryptoRng traits for the node identity key generation
 # (production RNG is getrandom::SysRng; tests inject a deterministic RNG).
 rand_core = { workspace = true }
+# zeroize: Zeroizing wrappers for the per-hop circuit key records
+# (src/circuit.rs) — teardown overwrites every key byte in place and the
+# wrappers zeroize them again on drop.
+zeroize = { workspace = true }

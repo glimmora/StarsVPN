@@ -31,7 +31,9 @@ contract Treasury is Ownable2Step, ReentrancyGuard {
     // ------------------------------------------------------------------
 
     event TreasuryDeposit(address indexed source, uint256 amountWei);
-    event WithdrawalQueued(uint256 indexed withdrawalId, address indexed to, uint256 amountWei, uint256 executableAfter);
+    event WithdrawalQueued(
+        uint256 indexed withdrawalId, address indexed to, uint256 amountWei, uint256 executableAfter
+    );
     event WithdrawalCanceled(uint256 indexed withdrawalId);
     event TreasuryWithdrawal(uint256 indexed withdrawalId, address indexed to, uint256 amountWei);
 
@@ -132,8 +134,9 @@ contract Treasury is Ownable2Step, ReentrancyGuard {
         uint256 withdrawalId = nextWithdrawalId;
         nextWithdrawalId = withdrawalId + 1;
         uint256 executableAfter = block.timestamp + WITHDRAWAL_DELAY;
-        withdrawals[withdrawalId] =
-            QueuedWithdrawal({to: to, amountWei: amountWei, executableAfter: executableAfter, status: WithdrawalStatus.Queued});
+        withdrawals[withdrawalId] = QueuedWithdrawal({
+            to: to, amountWei: amountWei, executableAfter: executableAfter, status: WithdrawalStatus.Queued
+        });
         emit WithdrawalQueued(withdrawalId, to, amountWei, executableAfter);
     }
 
@@ -161,7 +164,7 @@ contract Treasury is Ownable2Step, ReentrancyGuard {
         if (block.timestamp < w.executableAfter) revert Treasury__TooEarly(withdrawalId, w.executableAfter);
         w.status = WithdrawalStatus.Executed;
         emit TreasuryWithdrawal(withdrawalId, w.to, w.amountWei);
-        (bool success, ) = w.to.call{value: w.amountWei}("");
+        (bool success,) = w.to.call{value: w.amountWei}("");
         if (!success) revert Treasury__TransferFailed();
     }
 

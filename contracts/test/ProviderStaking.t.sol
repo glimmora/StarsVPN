@@ -95,7 +95,9 @@ contract ProviderStakingTest is Test {
         // Wrong amount for the Starter tier (99 instead of 100 STV).
         deal(provider, 100 ether);
         vm.expectRevert(
-            abi.encodeWithSelector(ProviderStaking.Staking__WrongAmount.selector, StarsConfig.TIER_STARTER_STAKE, 99 ether)
+            abi.encodeWithSelector(
+                ProviderStaking.Staking__WrongAmount.selector, StarsConfig.TIER_STARTER_STAKE, 99 ether
+            )
         );
         vm.prank(provider);
         staking.lock{value: 99 ether}(StarsConfig.TIER_STARTER);
@@ -116,9 +118,15 @@ contract ProviderStakingTest is Test {
         staking.lock{value: StarsConfig.TIER_STARTER_STAKE}(StarsConfig.TIER_STARTER);
 
         vm.expectEmit(true, true, true, true, address(staking));
-        emit TierIncreased(provider, StarsConfig.TIER_PROFESSIONAL, StarsConfig.TIER_PROFESSIONAL_STAKE - StarsConfig.TIER_STARTER_STAKE);
+        emit TierIncreased(
+            provider,
+            StarsConfig.TIER_PROFESSIONAL,
+            StarsConfig.TIER_PROFESSIONAL_STAKE - StarsConfig.TIER_STARTER_STAKE
+        );
         vm.prank(provider);
-        staking.lock{value: StarsConfig.TIER_PROFESSIONAL_STAKE - StarsConfig.TIER_STARTER_STAKE}(StarsConfig.TIER_PROFESSIONAL);
+        staking.lock{value: StarsConfig.TIER_PROFESSIONAL_STAKE - StarsConfig.TIER_STARTER_STAKE}(
+            StarsConfig.TIER_PROFESSIONAL
+        );
 
         assertEq(staking.stakeOf(provider), StarsConfig.TIER_PROFESSIONAL_STAKE);
         assertEq(staking.totalStaked(), StarsConfig.TIER_PROFESSIONAL_STAKE);
@@ -156,7 +164,9 @@ contract ProviderStakingTest is Test {
 
         // EXIT flags require the Professional floor (candidate, ADR-0006).
         vm.expectRevert(
-            abi.encodeWithSelector(ProviderRegistry.ProviderRegistry__RoleFloorNotMet.selector, provider, StarsConfig.ROLE_EXIT)
+            abi.encodeWithSelector(
+                ProviderRegistry.ProviderRegistry__RoleFloorNotMet.selector, provider, StarsConfig.ROLE_EXIT
+            )
         );
         registry.register(StarsConfig.ROLE_EXIT, keccak256("endpoint"));
         vm.stopPrank();

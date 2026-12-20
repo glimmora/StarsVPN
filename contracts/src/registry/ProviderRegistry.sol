@@ -471,16 +471,22 @@ contract ProviderRegistry is Ownable2Step {
      */
     function _checkRoleFloors(address provider, uint8 roles) private view {
         if (staking == address(0)) return;
-        if (((roles & StarsConfig.ROLE_ENTRY) != 0)
-            && !ProviderStaking(staking).meetsRoleFloor(provider, StarsConfig.ROLE_ENTRY)) {
+        if (
+            ((roles & StarsConfig.ROLE_ENTRY) != 0)
+                && !ProviderStaking(staking).meetsRoleFloor(provider, StarsConfig.ROLE_ENTRY)
+        ) {
             revert ProviderRegistry__RoleFloorNotMet(provider, StarsConfig.ROLE_ENTRY);
         }
-        if (((roles & StarsConfig.ROLE_MIDDLE) != 0)
-            && !ProviderStaking(staking).meetsRoleFloor(provider, StarsConfig.ROLE_MIDDLE)) {
+        if (
+            ((roles & StarsConfig.ROLE_MIDDLE) != 0)
+                && !ProviderStaking(staking).meetsRoleFloor(provider, StarsConfig.ROLE_MIDDLE)
+        ) {
             revert ProviderRegistry__RoleFloorNotMet(provider, StarsConfig.ROLE_MIDDLE);
         }
-        if (((roles & StarsConfig.ROLE_EXIT) != 0)
-            && !ProviderStaking(staking).meetsRoleFloor(provider, StarsConfig.ROLE_EXIT)) {
+        if (
+            ((roles & StarsConfig.ROLE_EXIT) != 0)
+                && !ProviderStaking(staking).meetsRoleFloor(provider, StarsConfig.ROLE_EXIT)
+        ) {
             revert ProviderRegistry__RoleFloorNotMet(provider, StarsConfig.ROLE_EXIT);
         }
     }

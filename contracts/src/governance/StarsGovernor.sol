@@ -137,7 +137,9 @@ contract StarsGovernor is Ownable2Step {
     function executeParameter(bytes32 key) external {
         PendingChange storage change = _pending[key];
         if (!change.queued) revert Governor__NoPendingChange(key);
-        if (block.timestamp < change.executableAfter) revert Governor__ChangeNotYetExecutable(key, change.executableAfter);
+        if (block.timestamp < change.executableAfter) {
+            revert Governor__ChangeNotYetExecutable(key, change.executableAfter);
+        }
         uint256 oldValue = parameters[key];
         uint256 newValue = change.value;
         parameters[key] = newValue;

@@ -302,11 +302,7 @@ abstract contract StarsFixture is Test {
      *      the documented forge-std bound, without the console log). Requires
      *      minAmount <= maxAmount.
      */
-    function boundAmount(uint256 seed, uint256 minAmount, uint256 maxAmount)
-        internal
-        pure
-        returns (uint256)
-    {
+    function boundAmount(uint256 seed, uint256 minAmount, uint256 maxAmount) internal pure returns (uint256) {
         return _bound(seed, minAmount, maxAmount);
     }
 }

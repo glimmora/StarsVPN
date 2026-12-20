@@ -58,7 +58,9 @@ contract Vouchers is Ownable2Step, ReentrancyGuard {
     // Events
     // ------------------------------------------------------------------
 
-    event VoucherAuthorized(bytes32 indexed sessionId, address indexed provider, uint256 nonce, uint256 cumulativeAmountWei);
+    event VoucherAuthorized(
+        bytes32 indexed sessionId, address indexed provider, uint256 nonce, uint256 cumulativeAmountWei
+    );
     event SettlementWired(address indexed settlement);
 
     // ------------------------------------------------------------------
@@ -66,7 +68,9 @@ contract Vouchers is Ownable2Step, ReentrancyGuard {
     // ------------------------------------------------------------------
 
     error Vouchers__StaleNonce(bytes32 sessionId, address provider, uint256 staleNonce, uint256 currentNonce);
-    error Vouchers__AmountNotMonotonic(bytes32 sessionId, address provider, uint256 amountWei, uint256 currentAmountWei);
+    error Vouchers__AmountNotMonotonic(
+        bytes32 sessionId, address provider, uint256 amountWei, uint256 currentAmountWei
+    );
     error Vouchers__VoucherExpired(bytes32 sessionId, uint256 expiry, uint256 blockTimestamp);
     error Vouchers__NotSettlement(address caller);
     error Vouchers__SettlementAlreadyWired();
@@ -129,11 +133,13 @@ contract Vouchers is Ownable2Step, ReentrancyGuard {
      *      when the claim exceeds the session's escrow remainder.
      * @return withinCap True when cumulativeAmountWei fits the escrow remainder.
      */
-    function recordVoucher(bytes32 sessionId, address provider, uint256 nonce, uint256 cumulativeAmountWei, uint256 expiry)
-        external
-        onlySettlement
-        returns (bool withinCap)
-    {
+    function recordVoucher(
+        bytes32 sessionId,
+        address provider,
+        uint256 nonce,
+        uint256 cumulativeAmountWei,
+        uint256 expiry
+    ) external onlySettlement returns (bool withinCap) {
         VoucherRecord storage current = voucherOf[sessionId][provider];
         if (nonce <= current.nonce) {
             revert Vouchers__StaleNonce(sessionId, provider, nonce, current.nonce);

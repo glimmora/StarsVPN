@@ -1,142 +1,141 @@
 # Node Recovery
 
-**Status:** PROPOSED · **Canonical rules:** [SPEC-CANON.md](../../SPEC-CANON.md) §4
+**Status:** PARTIALLY IMPLEMENTED (teardown, key erasure, and in-memory exactly-once receipts
+are implemented in `circuit.rs`, unwired; crash, drain, and incident procedures are design) ·
+**Canonical rules:** [SPEC-CANON.md](../../SPEC-CANON.md) §4
 
 ## 1. Purpose
 
-Specify how a StarsVPN node behaves around failure: crash recovery (why no session persistence
-is required), circuit failure handling, safe shutdown, corrupt-state handling, and the
-provider-side incident runbook outline.
+Recovery procedure for a StarsVPN node: what each failure class loses, what the operator does,
+what the teardown code guarantees and does not, and what must never be done during recovery.
 
 ## 2. Scope
 
-Node-side failure semantics. Chain-level recovery is
-[../blockchain/recovery.md](../blockchain/recovery.md); client-side kill-switch behavior is
-[../clients/kill-switch.md](../clients/kill-switch.md) (design corpus); data-plane failure
-classes are tabulated in [data-plane.md](../architecture/data-plane.md) §4.5.
+Node-side failure semantics. Chain recovery is [../blockchain/recovery.md](../blockchain/recovery.md);
+the client kill switch is [../clients/kill-switch.md](../clients/kill-switch.md).
 
 ## 3. Background & research
 
-The onion data plane is deliberately **stateless across restarts**: per-circuit state (hop keys,
-replay windows, counters) exists to serve live circuits and nothing else, and clients rebuild
-circuits on failure ([ADR-0011](../adr/0011-onion-routing.md)). This is the opposite of
-database-style recovery — persistence would create a surveillance artifact, so recovery is
-designed to *require nothing persisted* (master spec §42). WireGuard's crash-and-resume
-simplicity and Tor's circuit-teardown semantics are the precedents.
+The onion data plane is stateless across restarts: clients rebuild circuits on failure
+([ADR-0011](../adr/0011-onion-routing.md)), and persistence would create a surveillance artifact
+(master spec §42). Precedents: Tor's circuit teardown and WireGuard's crash-and-resume. The
+teardown path in §4.2 is implemented, unaudited code in `circuit.rs`.
 
 ## 4. Design
 
-### 4.1 Crash recovery — no session persistence required
+### 4.1 Restart semantics — what a crash loses
 
-1. **At restart the node holds nothing about old circuits**: memory-resident state died with
-   the process; no journal replay, no session store. The node starts empty and serves new
-   setups immediately.
-2. **Clients rebuild circuits:** existing circuits time out client-side; the kill switch
-   blocks traffic meanwhile and the client constructs a fresh route
-   ([data-plane.md](../architecture/data-plane.md) §4.5).
-3. **Accounting exposure is bounded by design:** usage counters are only claimable against
-   client vouchers within escrow ([ADR-0016](../adr/0016-micropayments.md)); a crash loses at
-   most the unsent tail of a receipt interval (candidate checkpoint cadence), never creates
-   unpaid debt, and never affects already-settled batches
-   ([settlement-plane.md](../architecture/settlement-plane.md)).
+A circuit lives only in memory. When the process dies — crash, OOM kill, `kill -9`, host reboot —
+every circuit's per-hop keys, replay windows, usage counters, and unemitted receipts are gone;
+the identity seed files and the configuration file survive on disk. Nothing is journaled, so
+the restarted node is empty. The operator restarts the process and confirms the banner.
 
-### 4.2 Circuit failure handling
+Circuits cannot be resumed: the per-hop keys no longer exist on this node, the replay-window
+state is lost, and old packets cannot be authenticated. The client's kill switch blocks traffic
+until a fresh setup handshake over a fresh route — the intended outcome of erasure, not data loss.
 
-| Event | Node behavior |
-|---|---|
-| Adjacent relay unreachable | Tear the circuit down locally; erase hop state |
-| Persistent auth/replay violations | Drop, count, and let health scoring observe ([capacity.md](capacity.md)) |
-| Client vanishes | Circuit-expiry timeout tears the circuit down |
-| Escrow budget exhausted | Graceful teardown; receipts emitted exactly once |
+### 4.2 Teardown, key erasure, and exactly-once receipts
 
-Circuit-level failures are normal operation, not incidents: the unit of recovery is the
-*circuit*, rebuilt in seconds; the unit of operator response is the *node* (§4.5).
+`Circuit::teardown` is legal from every live state (`Setup`, `Establishing`, `Established`,
+`TearingDown`). In order it: overwrites every hop's forward and return key bytes with zeros in
+place, observable through `keys_erased()` before the record is dropped, then zeroizes them again
+on drop (overwrite, then zeroize, per [data-plane.md](../architecture/data-plane.md) §4.1);
+builds one unsigned `HopReceipt { hop_index, bytes_relayed }` per hop in route order; transitions
+to `Closed`; sets `receipts_issued`; returns `TeardownReport { circuit_id, receipts,
+receipt_issued: true }`. A second `teardown` returns `CircuitError::AlreadyClosed` and emits
+nothing. Pinned by
+`teardown_erases_every_hop_key_in_place`, `teardown_emits_receipts_exactly_once`,
+`receipts_carry_per_hop_bytes_in_route_order`, `teardown_during_establishing_erases_partial_keys`,
+`teardown_before_any_hop_closes_cleanly`, and `begin_teardown_is_idempotent`.
 
-### 4.3 Safe shutdown
+`receipt_issued` guarantees that the report came from the one call that erased the keys and
+closed the circuit, and that the same `Circuit` object can never emit a second report: a
+duplicate teardown cannot double-count usage within one process. It does not guarantee
+durability. No persistence layer, checkpoint, or settlement flush exists, so a crash after
+`teardown` returns loses the receipt and its accounting entirely. Receipts are unsigned until
+Phase 11, and `keys_erased()` observes only this object's buffers, not swap or core dumps.
+Exactly-once signed receipts need flush-before-ack and restart idempotency (M3).
 
-1. Enter **drain**: stop accepting new setups; announce drain to the directory.
-2. Let active circuits wind down within a candidate grace window; emit final signed receipts
-   for usage not yet checkpointed.
-3. Erase session keys and circuit state, close listeners, exit zero.
-   `systemctl stop` maps to this sequence ([operations.md](operations.md) §4.1); operators use
-   drain before upgrades and planned maintenance.
+### 4.3 Safe shutdown and drain (design, not implemented)
 
-### 4.4 Corrupt state handling
+A clean stop today is Enter or EOF on stdin (exit 0); signals terminate the process at once. The
+M3 sequence behind `systemctl stop`: drain (refuse new setups, announce to the directory); let
+live circuits wind down within a candidate grace window; tear each down through §4.2 and flush
+the final signed receipts; close listeners, exit 0.
 
-- **Fail closed:** corrupt config, corrupt identity key store, or a failed self-check prevents
-  startup — a node never serves with state it cannot trust. The error is logged (event class,
-  not contents) and the alert fires ([monitoring.md](monitoring.md) §4.2).
-- **Identity key store damaged:** restore from the encrypted offline backup
-   ([operations.md](operations.md) §4.7); if unavailable, rotate identity via the registry
-   ([node-identity.md](node-identity.md) §4.3).
-- **Local accounting tail damaged:** bounded loss — receipts already delivered govern
-   settlement; nothing on-chain depends on the local copy ([ADR-0017](../adr/0017-escrow-and-settlement.md)).
+### 4.4 Failure taxonomy
 
-### 4.5 Provider-side incident runbook (outline)
+Circuit-level events (relay unreachable, client vanished, escrow exhausted, persistent replay
+violations) end in teardown (§4.2) once the M3 listener exists; they need no operator action.
 
-```mermaid
-flowchart LR
-    D["Detect - monitoring alerts or third-party report"] --> A["Assess - node-only or key compromise?"]
-    A --> C["Contain - isolate host; if identity or wallet is suspect, request registry suspension"]
-    C --> R["Recover - fresh host, restore or rotate keys, re-announce"]
-    R --> P["Post-incident - evidence review, appeal if penalized, rotate credentials"]
-```
+| Failure | Lost / recoverable | Operator steps | Cryptographic consequence |
+|---|---|---|---|
+| Process crash mid-circuit | All circuits, replay windows, counters, unemitted receipts; node recovers, circuits do not (by design) | Restart; confirm the banner | Hop keys died with the process; old circuits cannot be resumed or decrypted |
+| Host reboot or power loss | Same as a crash; recoverable | Check the seed files (§4.5); start the service | Same as a crash; seed files were synced to disk at creation |
+| Disk loss (`keys_dir` gone) | Node identity; from the encrypted offline backup only, else rotate | Restore both seeds into a fresh `0700` directory, or generate a new identity and re-bind it in the registry ([node-identity.md](node-identity.md) §4.3) | Same seeds reproduce the same keys and hashes; a new identity is a new node; withdraw the old one |
+| Key compromise (suspected) | Trust in the identity; recoverable only by replacement | Isolate the host; request registry suspension; new identity on a fresh host; re-bind, re-announce, retire the old key | Hop keys are presumed exposed; clients rebuild; the old identity must never sign again |
+| Configuration corruption | Nothing on disk (the node never writes the file); recoverable | Fails closed at start (exit 1, `configuration parse error` or `configuration invalid`); restore the file; restart | None: no key or circuit is touched before validation succeeds |
+| Clock skew | Nothing today; not applicable | Sync the host clock before M3; no node behaviour reads the wall clock yet | Replay protection is counter-based; `Circuit::created_at` is a stored monotonic reading, never interpreted; receipt timestamps will depend on the clock in M3 |
 
-- **Detect:** monitoring rules from [monitoring.md](monitoring.md) §4.2; abuse reports routed
-  per [exit.md](exit.md) §4.4 are operational input, not penalty evidence.
-- **Contain:** take the node out of rotation (drain or suspend); for suspected key compromise,
-  use the registry's emergency suspension procedure — documented authorization, evidence
-  standard preserved ([provider-staking.md](provider-staking.md) §4.4).
-- **Communicate honestly:** by design the operator holds no per-user data to disclose or lose —
-  incident reports describe node state, not user activity.
-- **Recover:** provision fresh, restore config, restore or rotate identity, re-announce, verify
-  health, return to service.
-- **Post-incident:** rotate credentials, review logs (aggregates only), file or answer dispute
-  evidence as applicable.
+### 4.5 Recovery checklist and prohibitions
+
+1. Read the exit status and stderr; a configuration error needs a file fix only.
+2. After a host or disk failure, `stat -c '%a %s %n' /var/lib/starsvpn/keys/identity-*.seed`
+   must show `600 64` (ML-KEM seed) and `600 32` (ML-DSA seed).
+3. If either is missing or malformed, restore both from the encrypted offline backup into a
+   fresh `0700` directory, or rotate; never pair a restored seed with a new one.
+4. Start the node and confirm the banner and that it stays up.
+5. Do not recover circuits, receipts, or counters; clients rebuild circuits. Record the incident
+   as node state only (event class, time, action), never user activity.
+
+Never:
+
+- restore a key from an untrusted backup: an attacker-supplied seed is an identity substitution;
+- reuse one `keys_dir` across roles or processes without rotation: one identity signing for two
+  roles breaks the role knowledge boundaries ([overview.md](overview.md) §4.2);
+- copy seed files through world-readable locations, chat, tickets, or the repository;
+- assume a receipt survived a crash: none is persisted today.
 
 ## 5. Dependencies
 
-Client kill switch and circuit rebuild (the recovery counterpart on the client side); registry
-suspension for containment; encrypted key backups for restore; receipt checkpointing cadence
-(candidate) bounding crash losses.
+Client kill switch and circuit rebuild; registry suspension; encrypted offline key backups;
+the M3 receipt checkpoint cadence (candidate).
 
 ## 6. Security assumptions
 
-Teardown erasure is complete (no key material survives in memory or on disk); receipts are
-emitted exactly once per circuit, so recovery cannot double-count usage; suspension propagates
-within one authorization TTL ([ADR-0019](../adr/0019-blockchain-vpn-separation.md)).
+Teardown erasure is best-effort for the buffers the node owns; a duplicate teardown cannot
+double-count usage; the backup is trusted because the operator controls it.
 
 ## 7. Limitations
 
-A crash during a receipt checkpoint loses at most one interval of unsettled usage revenue —
-honest cost of not persisting session state. The runbook is an outline; operator-specific
-incident procedures must fill in infrastructure details. Candidate grace and checkpoint
-windows are unresolved until benchmarks.
+Every crash loses the usage accounting of live circuits — the honest cost of not storing
+session state. No listener constructs a circuit, so the teardown path has run only in unit
+tests. Grace and checkpoint windows remain candidates.
 
 ## 8. Test requirements
 
-Kill -9 under load → restart → clean empty state, clients rebuild, no stale-circuit acceptance;
-drain sequencing with receipt emission; corrupt-config startup refusal (fail closed);
-suspension containment drill end-to-end; receipt-idempotency across restart
-([../testing/recovery.md](../testing/recovery.md), [../testing/vpn-testing.md](../testing/vpn-testing.md)).
+Implemented: the `circuit.rs` tests cited in §4.2. Required for M3: `kill -9` under load, then
+restart to an empty state; drain sequencing with receipt flush;
+corrupt-config startup refusal; receipt idempotency across restart; a suspension containment
+drill ([../testing/recovery.md](../testing/recovery.md), [../testing/vpn-testing.md](../testing/vpn-testing.md)).
 
 ## 9. Implementation status
 
-**PROPOSED** (vocabulary per [SPEC-CANON.md §0](../../SPEC-CANON.md)) — failure semantics are
-design; no node software exists to crash, and no recovery tests have run.
+**PARTIALLY IMPLEMENTED** (vocabulary per [SPEC-CANON.md §0](../../SPEC-CANON.md)): the circuit
+state machine, key erasure, and in-memory exactly-once receipts are implemented and unit-tested
+in `node/crates/stars-node/src/circuit.rs` (unaudited) but attached to no listener. Persistence,
+receipt flush and signing, signal handling, drain, expiry timers, and incident tooling are not
+implemented.
 
 ## 10. Related documents
 
 - [overview.md](overview.md) · [operations.md](operations.md) · [monitoring.md](monitoring.md) ·
   [node-identity.md](node-identity.md) · [exit.md](exit.md) §4.4
-- [../architecture/data-plane.md](../architecture/data-plane.md) §4.5
-- [../adr/0011-onion-routing.md](../adr/0011-onion-routing.md) ·
-  [../adr/0016-micropayments.md](../adr/0016-micropayments.md) ·
+- [../architecture/data-plane.md](../architecture/data-plane.md) §4.5 ·
+  [../adr/0011-onion-routing.md](../adr/0011-onion-routing.md) ·
   [../adr/0017-escrow-and-settlement.md](../adr/0017-escrow-and-settlement.md)
 
 ## 11. References
 
 - Tor specifications (circuit teardown semantics) — https://spec.torproject.org/
 - WireGuard (stateless-restart precedent) — https://www.wireguard.com/
-- Sphinx packet format (onion failure context) — https://arxiv.org/abs/2312.08028
-- Avalanche L1s (registry suspension context) — https://build.avax.network/docs/avalanche-l1s

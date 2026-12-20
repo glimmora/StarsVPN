@@ -248,7 +248,79 @@ impl Config {
 mod tests {
     use super::{Config, ConfigError, LogPolicy};
     use crate::role::Role;
+    use std::net::SocketAddr;
+    use std::path::{Path, PathBuf};
     use std::str::FromStr;
+
+    /// The shipped example, embedded at compile time so the test always
+    /// exercises exactly the file an operator would copy. The relative path
+    /// resolves from `node/crates/stars-node/src/` up to `node/`.
+    const EXAMPLE_CONFIG: &str = include_str!("../../../config.example.toml");
+
+    /// Every required top-level key of the schema, as one `key = value`
+    /// line each, in the order of `config.example.toml`. `document_without`
+    /// and `document_with` derive single-change variants from it.
+    fn full_document() -> Vec<String> {
+        [
+            r#"role = "entry""#,
+            r#"listen_addrs = ["127.0.0.1:9701"]"#,
+            r#"keys_dir = "/var/lib/starsvpn/keys""#,
+            r#"l1_rpc_url = "http://localhost:9650/ext/bc/starsvpn/rpc""#,
+            r#"directory_endpoint = "https://directory.starsvpn.example/v1/snapshots""#,
+            r#"metrics_bind = "127.0.0.1:9710""#,
+        ]
+        .map(str::to_string)
+        .to_vec()
+    }
+
+    /// The full document with exactly one top-level key removed.
+    fn document_without(field: &str) -> String {
+        let prefix = format!("{field} =");
+        let lines: Vec<String> = full_document()
+            .into_iter()
+            .filter(|line| !line.starts_with(prefix.as_str()))
+            .collect();
+        assert_eq!(
+            lines.len(),
+            full_document().len() - 1,
+            "helper: `{field}` must be one of the top-level keys"
+        );
+        lines.join("\n") + "\n"
+    }
+
+    /// The full document with one top-level key replaced (appended when the
+    /// key is not a top-level one), so a test can inject a single bad value.
+    fn document_with(field: &str, value: &str) -> String {
+        let prefix = format!("{field} =");
+        let replacement = format!("{field} = {value}");
+        let mut lines = full_document();
+        match lines
+            .iter_mut()
+            .find(|line| line.starts_with(prefix.as_str()))
+        {
+            Some(line) => *line = replacement,
+            None => lines.push(replacement),
+        }
+        lines.join("\n") + "\n"
+    }
+
+    /// Unique per-process path for a temporary fixture; the caller removes
+    /// the file it created.
+    fn unique_temp_path(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "stars-node-config-{tag}-{}.toml",
+            std::process::id()
+        ))
+    }
+
+    /// Asserts `result` is [`ConfigError::Invalid`] and returns its message.
+    fn invalid_message(result: Result<Config, ConfigError>) -> String {
+        match result {
+            Err(ConfigError::Invalid(message)) => message,
+            Err(other) => panic!("expected Invalid, got {other:?}"),
+            Ok(config) => panic!("expected Invalid, got a loaded config: {config:?}"),
+        }
+    }
 
     /// A valid configuration body with the given role, keys_dir, and extra
     /// TOML appended (used to exercise overrides without duplicating the
@@ -423,6 +495,436 @@ metrics_bind = "127.0.0.1:9710"
         assert!(
             !rendered.contains("true"),
             "summary leaks flags: {rendered}"
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Shipped example file
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn example_config_parses_with_every_documented_default() {
+        let config = Config::load_from_str(EXAMPLE_CONFIG).expect("shipped example must load");
+        assert_eq!(config.role, "entry");
+        assert_eq!(config.role().expect("role parses"), Role::Entry);
+        assert_eq!(config.listen_addrs, ["0.0.0.0:9701", "127.0.0.1:9702"]);
+        assert_eq!(config.keys_dir, PathBuf::from("/var/lib/starsvpn/keys"));
+        assert_eq!(
+            config.l1_rpc_url,
+            "http://localhost:9650/ext/bc/starsvpn/rpc"
+        );
+        assert_eq!(
+            config.directory_endpoint,
+            "https://directory.starsvpn.example/v1/snapshots"
+        );
+        assert_eq!(config.metrics_bind, "127.0.0.1:9710");
+        // The explicit [log_policy] section equals the safe defaults.
+        assert_eq!(config.log_policy, LogPolicy::default());
+        assert_eq!(config.log_policy.level, "info");
+        // Every documented listener is a well-formed socket address.
+        for addr in config
+            .listen_addrs
+            .iter()
+            .chain(std::iter::once(&config.metrics_bind))
+        {
+            addr.parse::<SocketAddr>()
+                .unwrap_or_else(|error| panic!("{addr} must be a socket address: {error}"));
+        }
+        // Both listeners appear in the operational summary.
+        let summary = config.summary();
+        assert!(
+            summary.contains("0.0.0.0:9701, 127.0.0.1:9702"),
+            "summary: {summary}"
+        );
+        // The same file also loads through the file API. `CARGO_MANIFEST_DIR`
+        // is `node/crates/stars-node`, so the example sits two levels up
+        // (one level less than the `include_str!` path, which starts in src/).
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config.example.toml");
+        let from_file = Config::load_from_file(&path).expect("example loads from disk");
+        assert_eq!(from_file, config);
+    }
+
+    // ------------------------------------------------------------------
+    // Required fields and typed errors
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn every_required_field_is_required() {
+        for field in [
+            "role",
+            "listen_addrs",
+            "keys_dir",
+            "l1_rpc_url",
+            "directory_endpoint",
+            "metrics_bind",
+        ] {
+            let result = Config::load_from_str(&document_without(field));
+            match &result {
+                Err(ConfigError::Parse(message)) => {
+                    assert!(message.contains("missing field"), "{field}: {message}");
+                    assert!(message.contains(field), "{field}: {message}");
+                }
+                Err(other) => panic!("{field}: expected Parse, got {other:?}"),
+                Ok(config) => panic!("{field}: loaded without it: {config:?}"),
+            }
+        }
+        // An empty document is missing the first required field, so it is a
+        // Parse error too (not an Invalid one: nothing was validated).
+        let error = Config::load_from_str("").expect_err("empty document must not load");
+        assert!(matches!(error, ConfigError::Parse(_)), "got {error:?}");
+    }
+
+    #[test]
+    fn mistyped_fields_are_parse_errors() {
+        for (field, value) in [
+            ("role", "42"),
+            ("listen_addrs", "\"127.0.0.1:9701\""),
+            ("keys_dir", "1"),
+            ("log_policy", "\"none\""),
+        ] {
+            let result = Config::load_from_str(&document_with(field, value));
+            match &result {
+                Err(ConfigError::Parse(message)) => {
+                    assert!(message.contains(field), "{field}: {message}");
+                }
+                Err(other) => panic!("{field}: expected Parse, got {other:?}"),
+                Ok(config) => panic!("{field}: loaded with a bad type: {config:?}"),
+            }
+        }
+        // A boolean switch given a non-boolean is a Parse error as well.
+        let extras = "[log_policy]\nlevel = \"info\"\ntraffic_logging = \"yes\"\n";
+        let error = Config::load_from_str(&config_toml("entry", "/keys", extras))
+            .expect_err("string-typed flag must not load");
+        assert!(matches!(error, ConfigError::Parse(_)), "got {error:?}");
+    }
+
+    #[test]
+    fn missing_file_is_an_io_error() {
+        let path = unique_temp_path("missing-file");
+        assert!(!path.exists(), "fixture must not pre-exist");
+        let error = Config::load_from_file(&path).expect_err("missing file must fail");
+        assert!(
+            matches!(error, ConfigError::Io(_)),
+            "expected Io, got {error:?}"
+        );
+        assert!(
+            error.to_string().starts_with("configuration I/O error"),
+            "{error}"
+        );
+        assert!(!path.exists(), "loading must never create the file");
+    }
+
+    #[test]
+    fn load_from_file_reads_a_written_document() {
+        let path = unique_temp_path("written-file");
+        std::fs::write(&path, config_toml("middle", "/keys", "")).expect("write fixture");
+        let result = Config::load_from_file(&path);
+        std::fs::remove_file(&path).expect("remove fixture");
+        let config = result.expect("written document loads");
+        assert_eq!(config.role().expect("role parses"), Role::Middle);
+        assert_eq!(config.keys_dir, PathBuf::from("/keys"));
+    }
+
+    #[test]
+    fn config_error_display_names_each_failure_kind() {
+        let io = ConfigError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "gone"));
+        assert_eq!(io.to_string(), "configuration I/O error: gone");
+        assert_eq!(
+            ConfigError::Parse("bad".to_string()).to_string(),
+            "configuration parse error: bad"
+        );
+        assert_eq!(
+            ConfigError::Invalid("no".to_string()).to_string(),
+            "configuration invalid: no"
+        );
+        // The error type is boxable as a std::error::Error.
+        let boxed: Box<dyn std::error::Error> = Box::new(io);
+        assert!(boxed.to_string().starts_with("configuration I/O error"));
+    }
+
+    // ------------------------------------------------------------------
+    // TOML parser behaviour
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn duplicate_keys_are_rejected_by_the_toml_parser() {
+        // Same key twice at the document root.
+        let duplicated = format!("{}role = \"exit\"\n", config_toml("entry", "/keys", ""));
+        let result = Config::load_from_str(&duplicated);
+        match &result {
+            Err(ConfigError::Parse(message)) => {
+                assert!(message.contains("duplicate"), "{message}");
+                assert!(message.contains("role"), "{message}");
+            }
+            other => panic!("expected Parse, got {other:?}"),
+        }
+        // Same key twice inside a table.
+        let extras = "[log_policy]\nlevel = \"info\"\nlevel = \"debug\"\n";
+        let result = Config::load_from_str(&config_toml("entry", "/keys", extras));
+        match &result {
+            Err(ConfigError::Parse(message)) => {
+                assert!(message.contains("duplicate"), "{message}");
+            }
+            other => panic!("expected Parse, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unknown_fields_are_ignored_for_forward_compatibility() {
+        // `Config` does NOT use `#[serde(deny_unknown_fields)]`, so unknown
+        // keys are ignored: an older binary can read a newer operator file.
+        // This test pins that behaviour; flip it to assert rejection if the
+        // schema is ever frozen. Note the consequence: `max_hops` is not a
+        // node setting in this skeleton (the 2..=3 hop rule is a circuit
+        // construction policy), so even an out-of-range value such as 99 is
+        // silently dropped rather than rejected (reported gap).
+        let extras = "max_hops = 99\nfuture_section = { enabled = true }\n\
+                      [log_policy]\nlevel = \"info\"\nunknown_log_key = 1\n";
+        let config = Config::load_from_str(&config_toml("entry", "/keys", extras))
+            .expect("unknown keys are ignored");
+        let summary = config.summary();
+        assert!(!summary.contains("max_hops"), "summary: {summary}");
+        assert!(!summary.contains("future_section"), "summary: {summary}");
+        assert!(!summary.contains("unknown_log_key"), "summary: {summary}");
+        assert_eq!(config.log_policy, LogPolicy::default());
+    }
+
+    // ------------------------------------------------------------------
+    // Role
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn every_documented_role_name_loads() {
+        for (raw, expected) in [
+            ("entry", Role::Entry),
+            ("Entry", Role::Entry),
+            ("middle", Role::Middle),
+            ("MIDDLE", Role::Middle),
+            ("exit", Role::Exit),
+            ("eXiT", Role::Exit),
+        ] {
+            let config = Config::load_from_str(&config_toml(raw, "/keys", ""))
+                .unwrap_or_else(|error| panic!("role `{raw}` must load: {error}"));
+            let parsed = config
+                .role()
+                .unwrap_or_else(|error| panic!("role `{raw}` must parse: {error}"));
+            assert_eq!(parsed, expected, "role `{raw}`");
+            // The raw string is preserved verbatim for the banner.
+            assert_eq!(config.role, raw);
+        }
+        // The documented list covers every enum variant, in order.
+        let parsed: Vec<Role> = Role::NAMES
+            .iter()
+            .map(|name| name.parse().expect("documented name parses"))
+            .collect();
+        assert_eq!(parsed, [Role::Entry, Role::Middle, Role::Exit]);
+    }
+
+    #[test]
+    fn rejects_whitespace_only_role_as_invalid() {
+        // The role parser trims before matching, so a blank role is an
+        // unknown role (Invalid), not a parse failure.
+        let message = invalid_message(Config::load_from_str(&config_toml("   ", "/keys", "")));
+        assert!(message.contains("unknown role"), "{message}");
+    }
+
+    #[test]
+    fn role_error_quotes_input_verbatim_and_lists_valid_names() {
+        let error = Config::load_from_str(&config_toml("Gateway", "/keys", ""))
+            .expect_err("unknown role must not load");
+        match &error {
+            ConfigError::Invalid(message) => {
+                assert!(message.contains("Gateway"), "{message}");
+                assert!(message.contains("entry, middle, exit"), "{message}");
+            }
+            other => panic!("expected Invalid, got {other:?}"),
+        }
+        // The operator-facing text is stable.
+        assert_eq!(
+            error.to_string(),
+            "configuration invalid: unknown role: Gateway (expected one of: entry, middle, exit)"
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Paths and endpoints
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn relative_keys_dir_is_accepted() {
+        // Validation only rejects an empty path; a relative path is kept as
+        // given and resolved against the process working directory later.
+        let config = Config::load_from_str(&config_toml("entry", "keys", ""))
+            .expect("relative keys_dir loads");
+        assert_eq!(config.keys_dir, PathBuf::from("keys"));
+        assert!(config.keys_dir.is_relative());
+    }
+
+    #[test]
+    fn whitespace_only_keys_dir_is_accepted_gap() {
+        // KNOWN GAP (reported): `validate` checks `is_empty()` only, so a
+        // blank path loads. Replace with a rejection assertion once the
+        // check is tightened to `trim().is_empty()`.
+        let config = Config::load_from_str(&config_toml("entry", "   ", ""))
+            .expect("blank keys_dir is currently accepted (gap)");
+        assert_eq!(config.keys_dir, PathBuf::from("   "));
+    }
+
+    #[test]
+    fn keys_dir_is_not_stat_ed_so_a_regular_file_is_accepted_gap() {
+        // KNOWN GAP (reported): validation never touches the filesystem, so
+        // a keys_dir naming an existing regular file passes. Key management
+        // (M3) must create/verify the directory before any key is written.
+        let path = unique_temp_path("keys-dir-is-a-file");
+        std::fs::write(&path, b"not a directory").expect("write fixture");
+        let raw = path.to_str().expect("temp path is UTF-8");
+        let result = Config::load_from_str(&config_toml("entry", raw, ""));
+        std::fs::remove_file(&path).expect("remove fixture");
+        let config = result.expect("a file path is currently accepted (gap)");
+        assert_eq!(config.keys_dir, path);
+    }
+
+    #[test]
+    fn rejects_blank_endpoints_and_metrics_bind() {
+        for field in ["l1_rpc_url", "directory_endpoint", "metrics_bind"] {
+            let result = Config::load_from_str(&document_with(field, "\"   \""));
+            let message = invalid_message(result);
+            assert!(message.contains(field), "{field}: {message}");
+            assert!(message.contains("must not be empty"), "{field}: {message}");
+        }
+    }
+
+    #[test]
+    fn listen_addrs_are_opaque_strings_until_listener_validation_lands() {
+        // KNOWN GAP (reported): entries are stored verbatim and never parsed
+        // as `SocketAddr`, so port 0, port 65536, an empty string, and plain
+        // text all load. This pins the current behaviour so the gap stays
+        // visible; replace the loop with rejection assertions when the M3
+        // listener work adds address validation.
+        for addr in ["not-a-socket-addr", "0.0.0.0:0", "0.0.0.0:65536", ""] {
+            let raw = document_with("listen_addrs", &format!("[\"{addr}\"]"));
+            let config = Config::load_from_str(&raw)
+                .unwrap_or_else(|error| panic!("`{addr}` is currently accepted (gap): {error}"));
+            assert_eq!(config.listen_addrs, [addr]);
+        }
+        // A well-formed address is preserved verbatim.
+        let raw = document_with("listen_addrs", "[\"127.0.0.1:9701\"]");
+        let config = Config::load_from_str(&raw).expect("well-formed listener loads");
+        assert_eq!(config.listen_addrs, ["127.0.0.1:9701"]);
+        "127.0.0.1:9701"
+            .parse::<SocketAddr>()
+            .expect("the stored text is a valid socket address");
+    }
+
+    // ------------------------------------------------------------------
+    // Log policy
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn rejects_empty_or_whitespace_log_level() {
+        for level in ["", "   "] {
+            let extras = format!("[log_policy]\nlevel = \"{level}\"\n");
+            let result = Config::load_from_str(&config_toml("entry", "/keys", &extras));
+            let message = invalid_message(result);
+            assert!(message.contains("log_policy.level"), "{level:?}: {message}");
+        }
+    }
+
+    #[test]
+    fn log_level_candidate_set_is_not_enforced_yet_gap() {
+        // KNOWN GAP (reported): any non-empty level string loads; restricting
+        // to trace|debug|info|warn|error is left to the M3 logging stack
+        // (see the doc comment on `LogPolicy::level`).
+        let extras = "[log_policy]\nlevel = \"verbose\"\n";
+        let config = Config::load_from_str(&config_toml("entry", "/keys", extras))
+            .expect("unknown level is currently accepted (gap)");
+        assert_eq!(config.log_policy.level, "verbose");
+    }
+
+    #[test]
+    fn all_refused_switches_are_named_in_one_error_in_order() {
+        let extras = "[log_policy]\nlevel = \"info\"\ntraffic_logging = true\n\
+                    client_endpoint_logging = true\ndestination_logging = true\n";
+        let result = Config::load_from_str(&config_toml("entry", "/keys", extras));
+        let message = invalid_message(result);
+        let mut previous = None;
+        for name in [
+            "traffic_logging",
+            "client_endpoint_logging",
+            "destination_logging",
+        ] {
+            let position = message
+                .find(name)
+                .unwrap_or_else(|| panic!("{name} missing from: {message}"));
+            if let Some(previous) = previous {
+                assert!(previous < position, "order changed: {message}");
+            }
+            previous = Some(position);
+        }
+    }
+
+    #[test]
+    fn log_policy_validate_is_usable_directly() {
+        assert!(LogPolicy::default().validate().is_ok());
+        let mut policy = LogPolicy {
+            destination_logging: true,
+            ..LogPolicy::default()
+        };
+        match policy.validate().expect_err("refused switch must fail") {
+            ConfigError::Invalid(message) => {
+                assert!(message.contains("destination_logging"), "{message}");
+                assert!(message.contains("privacy"), "{message}");
+            }
+            other => panic!("expected Invalid, got {other:?}"),
+        }
+        // Level validation runs before the switch check.
+        policy.level = String::new();
+        match policy.validate().expect_err("empty level must fail") {
+            ConfigError::Invalid(message) => {
+                assert!(message.contains("level"), "{message}");
+            }
+            other => panic!("expected Invalid, got {other:?}"),
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Round trip
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn serialize_parse_round_trip_is_identity() {
+        let original = Config::load_from_str(EXAMPLE_CONFIG).expect("example loads");
+        let serialized = toml::to_string(&original).expect("config serializes");
+        let reparsed = Config::load_from_str(&serialized).expect("serialized config parses back");
+        assert_eq!(reparsed, original);
+        // Serialization is stable: a second pass yields the same text.
+        assert_eq!(
+            toml::to_string(&reparsed).expect("re-serializes"),
+            serialized
+        );
+        // The serialized form keeps every privacy switch disabled.
+        for flag in [
+            "traffic_logging",
+            "client_endpoint_logging",
+            "destination_logging",
+        ] {
+            assert!(
+                !serialized.contains(&format!("{flag} = true")),
+                "{serialized}"
+            );
+            assert!(
+                serialized.contains(&format!("{flag} = false")),
+                "{serialized}"
+            );
+        }
+        // A config with a non-default (but safe) policy round-trips too.
+        let extras = "[log_policy]\nlevel = \"warn\"\n";
+        let custom = Config::load_from_str(&config_toml("exit", "/keys", extras))
+            .expect("custom policy loads");
+        let custom_text = toml::to_string(&custom).expect("custom serializes");
+        assert_eq!(
+            Config::load_from_str(&custom_text).expect("custom parses back"),
+            custom
         );
     }
 }

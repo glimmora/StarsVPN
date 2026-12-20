@@ -297,16 +297,8 @@ contract StarsSystemHandler is StdUtils {
         clients = [client_, outsider_];
         providers = [pEntry_, pMiddle_, pExit_, outsider_];
         pools = [treasuryPool_, validatorPool_, securityPool_, ecosystemPool_];
-        claimActors = [
-            pEntry_,
-            pMiddle_,
-            pExit_,
-            outsider_,
-            treasuryPool_,
-            validatorPool_,
-            securityPool_,
-            ecosystemPool_
-        ];
+        claimActors =
+            [pEntry_, pMiddle_, pExit_, outsider_, treasuryPool_, validatorPool_, securityPool_, ecosystemPool_];
 
         // Ghost seeding from live state: the fixture stakes and activates the
         // three circuit providers; no escrow, batch, reward, or parameter
@@ -384,8 +376,7 @@ contract StarsSystemHandler is StdUtils {
         if (!registry.isActiveProvider(provider)) return;
         if (escrow.roleOfProvider(escrowId, provider) == 0) return; // not in this circuit
         EscrowSnapshot memory rec = _escrowSnapshot(escrowId);
-        if (rec.state != EscrowVault.EscrowState.Active && rec.state != EscrowVault.EscrowState.Settled)
-        {
+        if (rec.state != EscrowVault.EscrowState.Active && rec.state != EscrowVault.EscrowState.Settled) {
             return;
         }
         if (settlement.sessionProviderSettled(rec.circuitHash, provider)) return; // settle-once
@@ -482,8 +473,7 @@ contract StarsSystemHandler is StdUtils {
         uint256 escrowId = ghostEscrowIds[escrowIdx % count];
         EscrowSnapshot memory rec = _escrowSnapshot(escrowId);
         if (rec.activeDisputeRef != bytes32(0)) return;
-        if (rec.state != EscrowVault.EscrowState.Active && rec.state != EscrowVault.EscrowState.Settled)
-        {
+        if (rec.state != EscrowVault.EscrowState.Active && rec.state != EscrowVault.EscrowState.Settled) {
             return;
         }
         uint256 remaining = rec.amountWei - rec.claimedTotalWei - rec.refundedWei - rec.heldWei;
@@ -642,8 +632,7 @@ contract StarsSystemHandler is StdUtils {
     function updateRoles(uint8 providerIdx, uint8 rolesSeed) external {
         address provider = providers[_bound(providerIdx, 0, providers.length - 1)];
         ProviderRegistry.ProviderState state = registry.stateOf(provider);
-        if (state == ProviderRegistry.ProviderState.None || state == ProviderRegistry.ProviderState.Deregistered)
-        {
+        if (state == ProviderRegistry.ProviderState.None || state == ProviderRegistry.ProviderState.Deregistered) {
             return;
         }
         uint256 currentStake = staking.stakeOf(provider);
@@ -668,8 +657,7 @@ contract StarsSystemHandler is StdUtils {
     function suspendProvider(uint8 providerIdx) external {
         address provider = providers[_bound(providerIdx, 0, providers.length - 1)];
         ProviderRegistry.ProviderState state = registry.stateOf(provider);
-        if (state != ProviderRegistry.ProviderState.Active && state != ProviderRegistry.ProviderState.Registered)
-        {
+        if (state != ProviderRegistry.ProviderState.Active && state != ProviderRegistry.ProviderState.Registered) {
             return;
         }
         vm.prank(owner); // registry.suspend is onlyOwner
@@ -697,8 +685,7 @@ contract StarsSystemHandler is StdUtils {
     function deregisterProvider(uint8 providerIdx) external {
         address provider = providers[_bound(providerIdx, 0, providers.length - 1)];
         ProviderRegistry.ProviderState state = registry.stateOf(provider);
-        if (state == ProviderRegistry.ProviderState.None || state == ProviderRegistry.ProviderState.Deregistered)
-        {
+        if (state == ProviderRegistry.ProviderState.None || state == ProviderRegistry.ProviderState.Deregistered) {
             return;
         }
         if (!staking.unbondingCompleted(provider)) return;
@@ -824,11 +811,9 @@ contract StarsSystemHandler is StdUtils {
      */
     function _escrowSnapshot(uint256 escrowId) internal view returns (EscrowSnapshot memory rec) {
         (
-            rec.state,
-            ,
+            rec.state,,
             rec.client,
-            rec.circuitHash,
-            ,
+            rec.circuitHash,,
             rec.amountWei,
             rec.lockedAt,
             rec.claimedTotalWei,
@@ -845,9 +830,7 @@ contract StarsSystemHandler is StdUtils {
      */
     function _batchSnapshot(bytes32 batchId) internal view returns (BatchSnapshot memory b) {
         (
-            b.provider,
-            ,
-            ,
+            b.provider,,,
             b.payoutWei,
             b.providerWei,
             b.treasuryWei,

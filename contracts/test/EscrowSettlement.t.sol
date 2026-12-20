@@ -21,16 +21,22 @@ import {ERC1271Adapter} from "../src/quill/ERC1271Adapter.sol";
  */
 contract EscrowSettlementTest is Test {
     // Redeclared events (exact signatures) for vm.expectEmit assertions.
-    event EscrowLocked(uint256 indexed escrowId, address indexed client, bytes32 circuitHash, uint256 amountWei, bytes32 quoteHash);
+    event EscrowLocked(
+        uint256 indexed escrowId, address indexed client, bytes32 circuitHash, uint256 amountWei, bytes32 quoteHash
+    );
     event EscrowReleased(uint256 indexed escrowId, bytes32 indexed batchId, uint256 amountWei);
     event EscrowPaidOut(uint256 indexed escrowId, address indexed distributor, uint256 amountWei);
     event EscrowUnclaimedReturned(uint256 indexed escrowId, bytes32 indexed batchId, uint256 amountWei);
     event EscrowRefunded(uint256 indexed escrowId, address indexed client, uint256 amountWei);
     event EscrowDisputed(uint256 indexed escrowId, bytes32 indexed disputeRef, uint256 amountWei);
     event EscrowHoldReleased(uint256 indexed escrowId, bytes32 indexed disputeRef, uint256 amountWei);
-    event VoucherAuthorized(bytes32 indexed sessionId, address indexed provider, uint256 nonce, uint256 cumulativeAmountWei);
+    event VoucherAuthorized(
+        bytes32 indexed sessionId, address indexed provider, uint256 nonce, uint256 cumulativeAmountWei
+    );
     event BatchSubmitted(bytes32 indexed batchId, address indexed provider, uint256 sessionCount, uint256 splitVersion);
-    event SessionSettled(bytes32 indexed sessionId, address indexed provider, uint8 roleBit, uint256 claimedWei, uint256 providerWei);
+    event SessionSettled(
+        bytes32 indexed sessionId, address indexed provider, uint8 roleBit, uint256 claimedWei, uint256 providerWei
+    );
     event BatchSettled(
         bytes32 indexed batchId,
         address indexed provider,
@@ -41,8 +47,12 @@ contract EscrowSettlementTest is Test {
         uint256 ecosystemWei,
         uint256 splitVersion
     );
-    event BatchFinalized(bytes32 indexed batchId, address indexed provider, uint256 movedWei, address indexed distributor);
-    event RewardsCredited(bytes32 indexed batchId, bytes32 indexed sessionId, address indexed provider, uint8 roleBit, uint256 amountWei);
+    event BatchFinalized(
+        bytes32 indexed batchId, address indexed provider, uint256 movedWei, address indexed distributor
+    );
+    event RewardsCredited(
+        bytes32 indexed batchId, bytes32 indexed sessionId, address indexed provider, uint8 roleBit, uint256 amountWei
+    );
     event RewardsClaimed(address indexed account, uint256 amountWei);
 
     ProviderRegistry internal registry;
@@ -147,13 +157,7 @@ contract EscrowSettlementTest is Test {
     /// @dev Signs against a specific Settlement's EIP-712 domain (the domain
     ///      separator binds the verifying contract, so a fresh deployment
     ///      generation needs its own digests).
-    function _signedClaimOn(
-        Settlement target,
-        bytes32 c,
-        address provider,
-        uint256 amountWei,
-        uint256 nonce
-    )
+    function _signedClaimOn(Settlement target, bytes32 c, address provider, uint256 amountWei, uint256 nonce)
         internal
         view
         returns (Settlement.VoucherClaim memory)
@@ -281,26 +285,22 @@ contract EscrowSettlementTest is Test {
         emit SessionSettled(c, pExit, StarsConfig.ROLE_EXIT, claimWei, 0.187 ether);
         vm.expectEmit(true, true, true, true, address(settlement));
         emit BatchSettled(
-            batchId, pExit, 0.187 ether, 0.028 ether, 0.012 ether, 0.012 ether, 0.008 ether, StarsConfig.FEE_SPLIT_VERSION
+            batchId,
+            pExit,
+            0.187 ether,
+            0.028 ether,
+            0.012 ether,
+            0.012 ether,
+            0.008 ether,
+            StarsConfig.FEE_SPLIT_VERSION
         );
         vm.prank(pExit);
         settlement.submitBatch(pExit, sessionIds, claims, bytes32(0));
 
         // Booking: claim released, nothing paid out yet (credit-only execution).
         assertEq(escrow.remainingOf(escrowId), 0.6 ether);
-        (
-            ,
-            ,
-            uint256 bTotalWei,
-            uint256 bPayoutWei,
-            uint256 bProviderWei,
-            uint256 bTreasuryWei,
-            ,
-            ,
-            ,
-            ,
-            bool bFinalized
-        ) = settlement.batches(batchId);
+        (,, uint256 bTotalWei, uint256 bPayoutWei, uint256 bProviderWei, uint256 bTreasuryWei,,,,, bool bFinalized) =
+            settlement.batches(batchId);
         assertEq(bTotalWei, claimWei);
         assertEq(bPayoutWei, 0.247 ether);
         assertEq(bProviderWei, 0.187 ether);
@@ -322,7 +322,11 @@ contract EscrowSettlementTest is Test {
 
         // Finalization waits out the dispute window.
         (,,,,,,,,, uint256 bSettledAtOpen,) = settlement.batches(batchId);
-        vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__DisputeWindowOpen.selector, batchId, bSettledAtOpen + settlement.DISPUTE_WINDOW()));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                Settlement.Settlement__DisputeWindowOpen.selector, batchId, bSettledAtOpen + settlement.DISPUTE_WINDOW()
+            )
+        );
         settlement.finalizeBatch(batchId);
 
         vm.warp(bSettledAtOpen + settlement.DISPUTE_WINDOW() + 1);
@@ -420,8 +424,11 @@ contract EscrowSettlementTest is Test {
         uint256 accounted = pEntry.balance + pMiddle.balance + pExit.balance + client.balance + treasuryPool.balance
             + validatorPool.balance + securityPool.balance + ecosystemPool.balance + address(staking).balance
             + address(escrow).balance + address(rewards).balance;
-        assertEq(accounted, (StarsConfig.TIER_STARTER_STAKE + 1 ether) + (StarsConfig.TIER_VERIFIED_STAKE + 1 ether)
-            + (StarsConfig.TIER_PROFESSIONAL_STAKE + 1 ether) + 10 ether);
+        assertEq(
+            accounted,
+            (StarsConfig.TIER_STARTER_STAKE + 1 ether) + (StarsConfig.TIER_VERIFIED_STAKE + 1 ether)
+                + (StarsConfig.TIER_PROFESSIONAL_STAKE + 1 ether) + 10 ether
+        );
         assertEq(pExit.balance, 1 ether + 0.187 ether);
     }
 
@@ -454,11 +461,7 @@ contract EscrowSettlementTest is Test {
 
         Settlement.VoucherClaim[] memory claims = new Settlement.VoucherClaim[](1);
         claims[0] = Settlement.VoucherClaim({
-            sessionId: c,
-            nonce: 1,
-            cumulativeAmountWei: 0.1 ether,
-            expiry: expiry,
-            signature: abi.encodePacked(r, s, v)
+            sessionId: c, nonce: 1, cumulativeAmountWei: 0.1 ether, expiry: expiry, signature: abi.encodePacked(r, s, v)
         });
         bytes32[] memory sessionIds = new bytes32[](1);
         sessionIds[0] = c;
@@ -504,9 +507,7 @@ contract EscrowSettlementTest is Test {
         sessionIds[0] = c;
 
         vm.expectRevert(
-            abi.encodeWithSelector(
-                EscrowVault.Escrow__InvalidState.selector, escrowId, EscrowVault.EscrowState.Locked
-            )
+            abi.encodeWithSelector(EscrowVault.Escrow__InvalidState.selector, escrowId, EscrowVault.EscrowState.Locked)
         );
         vm.prank(pExit);
         settlement.submitBatch(pExit, sessionIds, claims, bytes32(0));
@@ -685,17 +686,10 @@ contract EscrowSettlementTest is Test {
         // state, exists, client, circuitHash, quoteHash, amountWei, lockedAt,
         // claimedTotalWei, paidOutWei, refundedWei, heldWei, activeDisputeRef.
         (
-            EscrowVault.EscrowState recState,
-            ,
-            ,
-            ,
-            ,
-            ,
-            ,
+            EscrowVault.EscrowState recState,,,,,,,
             uint256 recClaimedWei,
             uint256 recPaidOutWei,
-            uint256 recRefundedWei,
-            ,
+            uint256 recRefundedWei,,
         ) = freshVault.escrows(escrowId);
         assertEq(uint8(recState), uint8(EscrowVault.EscrowState.Active));
         assertEq(recClaimedWei, claimWei);

@@ -190,6 +190,201 @@ being offered but continue to verify; `REJECTED` suites are refused. Protocol bu
 first, then to all clients in lockstep within a governance-set window — the slowest platform
 blocks the bump for all ([ADR-0020](../adr/0020-client-architecture.md) migration requirements).
 
+### 4.9 Versioning and negotiation
+
+Two version bytes exist
+([../cryptography/protocol-versioning.md](../cryptography/protocol-versioning.md) §4.1): the
+control-plane `stars_proto::PROTOCOL_VERSION` (envelope byte 1; also
+`stars_crypto::hybrid::HANDSHAKE_VERSION` in handshake messages) and the data-plane
+`stars_wire::PROTOCOL_VERSION` (header byte 0); both are 1 in v1.
+
+- Fail closed: `stars_proto::envelope::unframe` carries the version unchecked so
+  `stars_proto::negotiate_version` refuses it as `stars_proto::Error::HandshakeVersionUnsupported`
+  (1001); the codecs refuse another version with `ProtoError::VersionUnsupported` or
+  `HeaderError::UnsupportedVersion`, also 1001. No client retries at a lower version.
+- Suites: `stars_crypto::registry::negotiate` per context (`Context::HopKem`, `Context::HopKdf`,
+  `Context::PacketAead`; [../cryptography/cryptographic-agility.md](../cryptography/cryptographic-agility.md)
+  §4.2) fails closed with `NegotiationError::UnknownSuite` or `NegotiationError::Rejected` (1002),
+  `NegotiationError::PolicyFloorRefused` (1003) for below-floor offers, or `NoMutualSuite` (1002),
+  and otherwise selects the highest mutually supported `ACTIVE` implemented row. The setup codec
+  accepts only `KEM_X25519_PLUS_ML_KEM_768`, `KDF_HKDF_SHA256` and `AEAD_CHACHA20_POLY1305`
+  (`ProtoError::SuiteUnsupported`, 1002).
+- No downgrade: the ack must echo the offer; a selection outside the registry is
+  `HandshakeError::SuiteUnsupported` (1002), one differing from the offer is
+  `HandshakeError::DowngradeRefused` (1005), which also covers mixed hop versions (§4.3).
+
+### 4.10 Circuit establishment
+
+Per hop (`hop_index` < `hop_count`; 3 hops by default, 2 permitted) the §4.4 exchange rides envelope
+type `stars_proto::envelope::MessageType::CircuitSetup` (3):
+
+- `CLIENT_HELLO` is `stars_proto::hop_setup::HopSetup` (1,325 bytes, `HOP_SETUP_BYTES`), built by
+  `stars_crypto::hybrid::Initiator::start(&HopSetupParams, node_ek, node_identity_commitment, rng)`;
+  its fields — including `ml_kem_ek_hash` (`stars_crypto::mlkem::ek_hash` of the directory key), the
+  §4.5 `quote_hash`/`escrow_id` and the 1,088-byte `ml_kem_ciphertext` — are transcript-bound.
+- `NODE_HELLO` is `stars_proto::hop_setup::HopSetupAck` (`HOP_SETUP_ACK_FIXED_BYTES` = 121, plus the
+  signature), built by
+  `stars_crypto::hybrid::Responder::respond(&setup, node_nonce, rng, sign)`: selected suites,
+  `node_identity_commitment`, `node_nonce`, `node_x25519_pk`, a 16-byte `confirm_tag`, `sig_len`
+  (offset 119) and a signature over the first `HOP_SETUP_ACK_TRANSCRIPT_BYTES` (119) bytes under
+  `stars_crypto::sig::SIG_CONTEXT_SETUP_ACK`. With ML-DSA-65 (`ML_DSA_65_SIGNATURE_BYTES`, 3,309)
+  the body is 3,430 bytes — beyond one datagram; the §4.2 chunked transport is not in the codec.
+
+`Initiator::complete(&ack, verify)` checks the version, that each selected suite is a registry row
+equal to the offer, the directory `node_identity_commitment`
+(`stars_crypto::mldsa::node_identity_commitment`), the confirmation tag in constant time, then the
+signature via
+`stars_crypto::mldsa::verify(vk, SIG_CONTEXT_SETUP_ACK, &ack.signed_bytes(), &ack.signature)`, and
+returns the hop's `HopKeyChain`; `HopKeyChain::keys()` yields `HopKeys { forward, return_ }` of
+`DirectionKeys`. Envelope types 1 and 2 carry the uncoded `stars_proto::Hello` and
+`stars_proto::HelloAck` skeletons.
+
+### 4.11 Data plane
+
+#### 4.11.1 Fixed header
+
+Every data packet starts with the 16-byte `stars_wire::PacketHeader` (`stars_wire::HEADER_SIZE`);
+integers are big-endian.
+
+| Offset | Size | Field | Rule |
+|---|---|---|---|
+| 0 | 1 | `version` | must equal `stars_wire::PROTOCOL_VERSION` (1) |
+| 1 | 2 | `suite_id` | negotiated packet suite; opaque to the codec, registry-validated |
+| 3 | 4 | `circuit_id` | relay-local handle from `HopSetup` |
+| 7 | 1 | `hop_index` | hop whose keys and replay window authenticate this packet |
+| 8 | 4 | `replay_tag` | strictly increasing per direction per hop; 0 is never valid |
+| 12 | 2 | `payload_len` | ciphertext body length, at most `stars_wire::MAX_PAYLOAD` (1400) |
+| 14 | 2 | `padding_len` | padding inside this layer; carried opaquely |
+
+`PacketHeader::decode` fails closed in the precedence length (`HeaderError::InvalidLength`), version
+(`HeaderError::UnsupportedVersion`), payload (`HeaderError::PayloadTooLarge`); the widths are
+candidate ([../routing/packet-format.md](../routing/packet-format.md) §4.1).
+`stars_crypto::onion::layer_aad` binds the header as associated data with a direction byte
+(`Direction::Forward` = 1, `Direction::Return` = 2); a header is never acted on before its layer
+authenticates.
+
+#### 4.11.2 Onion layer framing
+
+A layer is `header || ciphertext || tag`. The AEAD body, framed by
+`stars_wire::onion::encode_layer_body`, is `hop_hint (18) || inner_len (2) || padding_len (2) ||
+inner || padding` (`LAYER_FIXED_BYTES` = 22); the all-zero `HopHint` is `HopHint::DELIVER`.
+`decode_layer_body` fails closed: `OnionFrameError::Truncated` below 22 bytes,
+`OnionFrameError::LengthMismatch` when declared lengths do not consume the buffer exactly.
+`stars_crypto::onion::PER_HOP_OVERHEAD` (54 bytes) makes `stars_crypto::onion::max_payload(3)` =
+1,238 the tunnel-MTU bound ([../architecture/data-plane.md](../architecture/data-plane.md) §4.4).
+
+`stars_crypto::onion::seal_onion(payload, &[LayerSpec], direction)` wraps exit-first with the nonce
+`stars_crypto::onion::layer_nonce(&keys.nonce_prefix, replay_tag)` under ChaCha20-Poly1305.
+`peel_onion(packet, &DirectionKeys, direction, &mut ReplayWindow)` runs header decode, the length
+check (`OnionError::PayloadLengthMismatch`), AEAD open (`OnionError::AuthenticationFailed`), body
+decode (`OnionError::BodyMalformed`) and only then `ReplayWindow::check_and_accept`
+(`OnionError::ReplayDetected`). Authenticating before the replay check deviates from the step order of
+[../routing/onion-routing.md](../routing/onion-routing.md) §4.3 so an unauthenticated sender cannot
+slide the window; a failed packet is still dropped, never forwarded.
+
+#### 4.11.3 Replay tags, payload and padding
+
+`replay_tag` starts at 1 and increases strictly per direction per hop; `stars_crypto::replay::ReplayWindow`
+(`WINDOW` = 128) rejects 0, anything below the window and anything already seen (`REPLAY_DETECTED`,
+1010). Payload beyond `max_payload(hops)` is refused at seal (`OnionError::PayloadTooLarge`) and never
+reaches the wire. Padding is per layer with an explicit length, carried verbatim and unchecked by the
+codec; its volume follows the profile of
+[../routing/traffic-obfuscation.md](../routing/traffic-obfuscation.md).
+
+### 4.12 Rekey
+
+`HopKeyChain::advance` sets `prk' = HKDF-Extract(REKEY_SALT, prk)`, increments the epoch, erases the
+old key and returns the new `HopKeys` ([../architecture/data-plane.md](../architecture/data-plane.md)
+§4.3). A confirmation is valid only for exactly `chain.epoch() + 1`; any other epoch is
+`HandshakeError::ConfirmationFailed` before any tag comparison and surfaces as `REKEY_FAILED` (1026).
+
+The sender computes `stars_crypto::hybrid::rekey_confirmation_tag(&chain)` **before** advancing,
+sends `stars_proto::rekey::RekeySync { circuit_id, epoch, confirm_tag }` (28 bytes,
+`REKEY_SYNC_BYTES`, in envelope type `MessageType::RekeySync`), then calls `advance`. The receiver
+decodes, checks `circuit_id` against its live circuits, calls
+`rekey_confirm(&chain, epoch, &tag)` and advances only on `Ok`; the tag is bound to the next epoch
+(`REKEY_CONFIRM_INFO`), so a replayed `RekeySync` fails and the circuit is torn down (1026).
+
+### 4.13 Teardown
+
+A client close sends envelope type `MessageType::Teardown` (6) with the skeleton body
+`stars_proto::Teardown { circuit_id, reason_code }` and reason 0 (`OK`, §4.7) once per circuit, then
+erases every `HopKeyChain` and `DirectionKeys` and keeps the kill switch engaged until a replacement
+exists ([kill-switch.md](kill-switch.md)). A node `TEARDOWN` reason or signed `ERROR` (§4.3) is final:
+the client never reuses the `circuit_id` or `circuit_nonce` and rebuilds under the kill switch
+([../routing/failure-recovery.md](../routing/failure-recovery.md) §4.2). Key erasure and exactly-once
+receipts are node obligations ([../architecture/data-plane.md](../architecture/data-plane.md) §4.1);
+the client sends `TEARDOWN` at most once per circuit and accepts `SESSION_NOT_FOUND` (1018) to a late
+`TEARDOWN` without retrying. Unknown reason codes pass through as raw numbers
+([../api/errors.md](../api/errors.md) §4.1).
+
+### 4.14 Error handling
+
+Codes are the canonical numbers of [../api/errors.md](../api/errors.md) §4.2 (mirror in §4.7).
+Data-plane failures are observed locally, since relays drop packets without per-packet errors; a
+node-originated `ERROR` must verify under the node's ML-DSA-65 key before its code is acted on.
+
+| Client-observable failure | Implementing symbol | Code | Required behaviour |
+|---|---|---|---|
+| Version unknown (either plane) | `stars_proto::Error::HandshakeVersionUnsupported`, `ProtoError::VersionUnsupported`, `HeaderError::UnsupportedVersion` | 1001 | Abort or drop; never retry at a lower version |
+| Suite unknown, rejected or no mutual suite | `NegotiationError::UnknownSuite`, `NegotiationError::Rejected`, `NegotiationError::NoMutualSuite`, `HandshakeError::SuiteUnsupported` | 1002 | Abort; never substitute a suite the node did not select |
+| Below-floor (classical-only) offer | `HandshakeError::PolicyFloorRefused` | 1003 | Refuse silently; reselect a node |
+| Ack selects an unoffered suite | `HandshakeError::DowngradeRefused` | 1005 | Discard the ack; derive no keys from it |
+| Envelope truncated, misaligned or length-inconsistent | `EnvelopeError::Truncated`, `EnvelopeError::BadAlignment`, `EnvelopeError::LengthMismatch` | 1021 | Drop the frame; never re-parse with padding stripped |
+| Unknown envelope type, body parse failure, trailing bytes, oversized signature, malformed or non-contributory key material | `EnvelopeError::UnknownMessageType`, `ProtoError::TrailingBytes`, `ProtoError::SignatureTooLarge`, `HandshakeError::Malformed`, `HandshakeError::NonContributoryShare`, `HandshakeError::Kem` | 1020 | Drop or refuse; count as a protocol violation |
+| Wrong encapsulation key or identity commitment | `HandshakeError::EkHashMismatch` (relay), `HandshakeError::Malformed` (client) | 1024 / 1020 | Refuse the hop; refresh the directory snapshot |
+| Confirmation tag mismatch | `HandshakeError::ConfirmationFailed` | 1025 (handshake) / 1026 (rekey) | Refuse the ack, or do not advance the chain; tear down |
+| Invalid node signature | `HandshakeError::Signature` | 1017 | Treat the node as unauthenticated; do not reconnect |
+| Replayed packet | `OnionError::ReplayDetected` | 1010 | Drop; never advance state; rebuild if persistent |
+| AEAD failure, length mismatch or oversized payload | `OnionError::AuthenticationFailed`, `OnionError::PayloadLengthMismatch`, `HeaderError::InvalidLength`, `HeaderError::PayloadTooLarge` | 1025 / 1021 | Drop; never act on decoded fields; at seal reduce the tunnel MTU |
+| Setup deadline, refusal, heartbeat timeout, expiry | Signed `ERROR` or `TEARDOWN` reason | 1023, 1024, 1027, 1028 | Rebuild under the kill switch (§4.6, §4.7) |
+
+### 4.15 Security requirements for implementers
+
+- No key logging: `DirectionKeys` and `HopKeyChain` redact their debug output and zeroize on drop;
+  ports must too, and never serialise keys, shared secrets or the chain seed.
+- No nonce reuse: the layer nonce is `nonce_prefix || replay_tag` and `seal_onion` keeps no sender
+  state, so a reused `replay_tag` is a true nonce reuse that only the receiver's window catches. Keep
+  a strictly increasing counter per direction per epoch.
+- Verify before payload: `PacketHeader::decode` only parses; nothing derived from a header or hop
+  hint is acted on, and no plaintext reaches the tunnel device, before the owning layer
+  authenticates. The ack's `confirm_tag` and signature are verified before any packet key is used.
+- Fail closed on unknown suites and versions via `stars_crypto::registry::lookup` and the policy
+  floor (`stars_crypto::registry::context_requires_pq`); there is no fallback suite.
+- Compare `confirm_tag` and rekey tags in constant time; verify ML-DSA-65 only through the FIPS 204
+  library, and draw nonces and ephemeral keys from a CSPRNG.
+- Erase all per-circuit keys on teardown and keep the kill switch engaged until a new circuit exists.
+
+### 4.16 Interop test vectors
+
+The golden vectors of §4.1 do not exist yet; these Rust suites are the executable reference each
+native port must reproduce ([../adr/0020-client-architecture.md](../adr/0020-client-architecture.md)
+test requirements, [../testing/pqc-interoperability.md](../testing/pqc-interoperability.md)).
+
+- `stars-wire/tests/wire_props.rs`: 16-byte, 16-aligned header; byte-exact canonical encoding; decode
+  precedence length, version, payload; other versions and `payload_len` above 1400 fail closed at
+  construction, encode and decode; `padding_len` and `suite_id` opaque; layer constants 18 and 22;
+  declared lengths must consume the body exactly; in-order peeling only.
+- `stars-crypto/tests/hybrid_negative.rs`: tampered, all-zero and all-`0xff` ML-KEM ciphertexts never
+  yield a shared secret; tampered X25519 keys, a wrong suite, encapsulation-key hash or version are
+  refused before key derivation; circuit-binding fields are transcript-bound; classical-only offers
+  and unoffered-suite acks are refused; confirm-tag corruption at every byte and bit, and tampered or
+  missing ML-DSA-65 signatures (wrong key or context), fail; reflected or replayed messages cannot
+  complete a handshake; packet keys reject replayed and misdirected packets; sender-side nonce reuse
+  is caught by the receiver window; rekey replay and epoch reuse are rejected; every truncation
+  prefix is rejected.
+- `stars-proto/tests/proto_roundtrip.rs`: envelope round-trips per message type; type codes 1–7 are
+  contiguous and never renumbered; an unknown type is an error, never a panic; an unknown version is
+  carried, then refused by negotiation; truncation and trailing-byte rules hold; `HopSetup`,
+  `HopSetupAck` and `RekeySync` round-trip every field; suite mismatch and oversized signatures fail
+  closed; rekey confirmation is epoch-bound and replay is rejected; encoding is deterministic;
+  registry names and codes match [../api/errors.md](../api/errors.md) §4.2.
+- `stars-crypto/tests/registry_conformance.rs`: the registry table and policy floor match
+  [../cryptography/cryptographic-agility.md](../cryptography/cryptographic-agility.md); unknown or
+  wrong-context identifiers fail closed; the highest mutual suite wins regardless of offer order; an
+  empty intersection is an error; error codes are decimal only and collide with no suite identifier
+  except the recorded `0x0401` = 1025 case.
+
 ## 5. Dependencies
 
 Directory snapshots (node KEM/identity keys, eligibility); settlement escrow state at setup;

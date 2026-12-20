@@ -97,7 +97,9 @@ contract Settlement is Pausable, ReentrancyGuard {
     // ------------------------------------------------------------------
 
     event BatchSubmitted(bytes32 indexed batchId, address indexed provider, uint256 sessionCount, uint256 splitVersion);
-    event SessionSettled(bytes32 indexed sessionId, address indexed provider, uint8 roleBit, uint256 claimedWei, uint256 providerWei);
+    event SessionSettled(
+        bytes32 indexed sessionId, address indexed provider, uint8 roleBit, uint256 claimedWei, uint256 providerWei
+    );
     event BatchSettled(
         bytes32 indexed batchId,
         address indexed provider,
@@ -108,7 +110,9 @@ contract Settlement is Pausable, ReentrancyGuard {
         uint256 ecosystemWei,
         uint256 splitVersion
     );
-    event BatchFinalized(bytes32 indexed batchId, address indexed provider, uint256 movedWei, address indexed distributor);
+    event BatchFinalized(
+        bytes32 indexed batchId, address indexed provider, uint256 movedWei, address indexed distributor
+    );
     event RewardsWired(address indexed rewardsDistributor);
     event AdapterWired(address indexed adapter);
 
@@ -162,10 +166,9 @@ contract Settlement is Pausable, ReentrancyGuard {
     string public constant EIP712_VERSION = "1";
     bytes32 private constant EIP712_DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
-    bytes32 private constant VOUCHER_TYPEHASH =
-        keccak256(
-            "Voucher(bytes32 sessionId,address provider,uint256 cumulativeAmountWei,uint256 nonce,uint256 expiry,uint256 pricingVersion)"
-        );
+    bytes32 private constant VOUCHER_TYPEHASH = keccak256(
+        "Voucher(bytes32 sessionId,address provider,uint256 cumulativeAmountWei,uint256 nonce,uint256 expiry,uint256 pricingVersion)"
+    );
     /// @notice Chain-id-bound domain separator; vouchers are invalid cross-chain.
     bytes32 public immutable DOMAIN_SEPARATOR;
 
@@ -203,12 +206,7 @@ contract Settlement is Pausable, ReentrancyGuard {
      * @param escrow_ EscrowVault (claim booking + finalization payouts).
      * @param vouchers_ Vouchers (nonce/amount monotonicity + escrow cap check).
      */
-    constructor(
-        address initialOwner,
-        address registry_,
-        address escrow_,
-        address vouchers_
-    ) Pausable(initialOwner) {
+    constructor(address initialOwner, address registry_, address escrow_, address vouchers_) Pausable(initialOwner) {
         if (registry_ == address(0) || escrow_ == address(0) || vouchers_ == address(0)) {
             revert Settlement__WiringZeroAddress();
         }
@@ -260,11 +258,13 @@ contract Settlement is Pausable, ReentrancyGuard {
      *         typehash give replay protection across chains, contracts, and
      *         operation classes (docs/contracts/quill-integration.md §4.3).
      */
-    function voucherDigest(bytes32 sessionId, address provider, uint256 cumulativeAmountWei, uint256 nonce, uint256 expiry)
-        public
-        view
-        returns (bytes32)
-    {
+    function voucherDigest(
+        bytes32 sessionId,
+        address provider,
+        uint256 cumulativeAmountWei,
+        uint256 nonce,
+        uint256 expiry
+    ) public view returns (bytes32) {
         bytes32 structHash = keccak256(
             abi.encode(VOUCHER_TYPEHASH, sessionId, provider, cumulativeAmountWei, nonce, expiry, PRICING_VERSION)
         );
@@ -297,7 +297,8 @@ contract Settlement is Pausable, ReentrancyGuard {
         validatorWei = (amountWei * StarsConfig.BPS_VALIDATOR_REWARDS) / StarsConfig.BPS_SCALE;
         securityWei = (amountWei * StarsConfig.BPS_SECURITY_RESERVE) / StarsConfig.BPS_SCALE;
         ecosystemWei = (amountWei * StarsConfig.BPS_ECOSYSTEM) / StarsConfig.BPS_SCALE;
-        treasuryWei = treasuryBase + (amountWei - providerWei - treasuryBase - validatorWei - securityWei - ecosystemWei);
+        treasuryWei =
+            treasuryBase + (amountWei - providerWei - treasuryBase - validatorWei - securityWei - ecosystemWei);
     }
 
     /**
@@ -385,8 +386,7 @@ contract Settlement is Pausable, ReentrancyGuard {
             if (roleBit == 0) revert Settlement__ProviderNotInSession(sessionId, provider);
 
             address client = escrow.clientOf(escrowId);
-            bytes32 digest =
-                voucherDigest(sessionId, provider, claim.cumulativeAmountWei, claim.nonce, claim.expiry);
+            bytes32 digest = voucherDigest(sessionId, provider, claim.cumulativeAmountWei, claim.nonce, claim.expiry);
             if (!ISignatureGate(gate).verify(client, digest, claim.signature)) {
                 revert Settlement__InvalidVoucherSignature(sessionId, provider);
             }
@@ -524,16 +524,17 @@ contract Settlement is Pausable, ReentrancyGuard {
         uint8[] memory roleBits,
         uint256[] memory providerAmounts
     ) private {
-        RewardsDistributor(distributor).creditBatch(
-            batchId,
-            b.provider,
-            sessionIds,
-            roleBits,
-            providerAmounts,
-            b.treasuryWei,
-            b.validatorWei,
-            b.securityWei,
-            b.ecosystemWei
-        );
+        RewardsDistributor(distributor)
+            .creditBatch(
+                batchId,
+                b.provider,
+                sessionIds,
+                roleBits,
+                providerAmounts,
+                b.treasuryWei,
+                b.validatorWei,
+                b.securityWei,
+                b.ecosystemWei
+            );
     }
 }

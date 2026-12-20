@@ -76,7 +76,15 @@ contract RewardsDistributorTest is Test {
     ) internal {
         vm.prank(settlementMock);
         rewards.creditBatch(
-            batchId, provider, sessionIds, roleBits, providerAmounts, treasuryWei, validatorWei, securityWei, ecosystemWei
+            batchId,
+            provider,
+            sessionIds,
+            roleBits,
+            providerAmounts,
+            treasuryWei,
+            validatorWei,
+            securityWei,
+            ecosystemWei
         );
     }
 
@@ -170,18 +178,14 @@ contract RewardsDistributorTest is Test {
         // Category out of range (first past CATEGORY_ECOSYSTEM, and uint8 max).
         vm.expectRevert(abi.encodeWithSelector(RewardsDistributor.Rewards__InvalidCategory.selector, uint8(4)));
         rewards.setPoolAddress(4, makeAddr("invalid-pool"));
-        vm.expectRevert(
-            abi.encodeWithSelector(RewardsDistributor.Rewards__InvalidCategory.selector, type(uint8).max)
-        );
+        vm.expectRevert(abi.encodeWithSelector(RewardsDistributor.Rewards__InvalidCategory.selector, type(uint8).max));
         rewards.setPoolAddress(type(uint8).max, makeAddr("invalid-pool"));
 
         // Re-wiring an already-wired category reverts. The constant getter is
         // read BEFORE arming vm.expectRevert (the expectation binds to the
         // next call, which must be the reverting one).
         uint8 wiredCategory = rewards.CATEGORY_TREASURY();
-        vm.expectRevert(
-            abi.encodeWithSelector(RewardsDistributor.Rewards__PoolAlreadyWired.selector, wiredCategory)
-        );
+        vm.expectRevert(abi.encodeWithSelector(RewardsDistributor.Rewards__PoolAlreadyWired.selector, wiredCategory));
         rewards.setPoolAddress(wiredCategory, makeAddr("other-pool"));
 
         // Zero address on an unwired category of a fresh instance (the
@@ -384,9 +388,7 @@ contract RewardsDistributorTest is Test {
             bigAmounts[i] = 1 wei;
         }
         vm.expectRevert(
-            abi.encodeWithSelector(
-                RewardsDistributor.Rewards__BatchTooLarge.selector, n, rewards.MAX_CREDIT_BATCH()
-            )
+            abi.encodeWithSelector(RewardsDistributor.Rewards__BatchTooLarge.selector, n, rewards.MAX_CREDIT_BATCH())
         );
         vm.prank(settlementMock);
         rewards.creditBatch(batchId, provider, bigSessions, bigRoles, bigAmounts, 0, 0, 0, 0);

@@ -137,17 +137,8 @@ contract InvariantTests is StarsFixture {
             address(governor),
             address(adapter)
         ];
-        address[9] memory actors = [
-            client,
-            pEntry,
-            pMiddle,
-            pExit,
-            owner,
-            outsider,
-            validatorPool,
-            securityPool,
-            ecosystemPool
-        ];
+        address[9] memory actors =
+            [client, pEntry, pMiddle, pExit, owner, outsider, validatorPool, securityPool, ecosystemPool];
         for (uint256 i = 0; i < systemContracts.length; ++i) {
             total += systemContracts[i].balance;
         }
@@ -195,13 +186,8 @@ contract InvariantTests is StarsFixture {
         for (uint256 i = 0; i < count; ++i) {
             uint256 escrowId = handler.ghostEscrowIds(i);
             (
-                ,
-                ,
-                ,
-                ,
-                ,
-                uint256 amountWei,
-                ,
+                ,,,,,
+                uint256 amountWei,,
                 uint256 claimedTotalWei,
                 uint256 paidOutWei,
                 uint256 refundedWei,
@@ -210,11 +196,7 @@ contract InvariantTests is StarsFixture {
 
             assertEq(amountWei, handler.ghostEscrowAmount(escrowId), "INV-2: per-session ghost amount drift");
             assertGe(claimedTotalWei, paidOutWei, "INV-2: paid out exceeds claimed");
-            assertLe(
-                claimedTotalWei + refundedWei + heldWei,
-                amountWei,
-                "INV-2: session buckets exceed locked amount"
-            );
+            assertLe(claimedTotalWei + refundedWei + heldWei, amountWei, "INV-2: session buckets exceed locked amount");
         }
     }
 
@@ -241,11 +223,7 @@ contract InvariantTests is StarsFixture {
         for (uint256 i = 0; i < providerCount; ++i) {
             address provider = handler.ghostProviders(i);
             ghostSum += handler.ghostStaked(provider);
-            assertEq(
-                handler.ghostStaked(provider),
-                staking.stakeOf(provider),
-                "INV-3: per-provider stake ghost drift"
-            );
+            assertEq(handler.ghostStaked(provider), staking.stakeOf(provider), "INV-3: per-provider stake ghost drift");
         }
         assertEq(ghostSum, staking.totalStaked(), "INV-3: ghost stake sum != totalStaked");
     }
@@ -437,9 +415,7 @@ contract InvariantTests is StarsFixture {
             "INV-7: role sub-split does not close to 100%"
         );
         assertLe(
-            settlement.DISPUTE_WINDOW(),
-            escrow.LOCK_TIMEOUT(),
-            "INV-7: dispute window exceeds the escrow lock timeout"
+            settlement.DISPUTE_WINDOW(), escrow.LOCK_TIMEOUT(), "INV-7: dispute window exceeds the escrow lock timeout"
         );
         assertLe(
             settlement.DISPUTE_WINDOW(),

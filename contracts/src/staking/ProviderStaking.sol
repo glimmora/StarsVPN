@@ -180,7 +180,7 @@ contract ProviderStaking is Ownable2Step, ReentrancyGuard {
         totalStaked -= amount;
         address destination = payoutOf[provider];
         emit StakeWithdrawn(provider, amount);
-        (bool success, ) = destination.call{value: amount}("");
+        (bool success,) = destination.call{value: amount}("");
         if (!success) revert Staking__TransferFailed();
     }
 

@@ -9,6 +9,13 @@
 #   workflow grants it only contents: read; the token is never echoed to logs.
 # - The workspace members (stars-crypto, stars-wire, stars-proto, stars-node)
 #   are covered by fmt/clippy/build/test at the workspace level.
+# - Every Cargo step that resolves or links dependencies runs with --locked:
+#   the build must consume node/Cargo.lock exactly as committed, so an
+#   unreviewed lock-file drift (a new or re-resolved transitive dependency)
+#   fails CI instead of landing silently.
+# - The cached paths are build artefacts only (registry downloads and target/
+#   output); nothing cached is trusted input, because --locked pins dependency
+#   resolution to the committed lock file.
 
 name: "CI · node"
 
@@ -51,9 +58,24 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      # Cache the Cargo registry/git downloads and the build output. The cache
+      # key is the committed lock file, so a dependency change starts a fresh
+      # cache instead of reusing stale artefacts.
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            node/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('node/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
       # Formatting gate: every crate in the workspace must be rustfmt-clean.
+      # The trailing "--" forwards --check to rustfmt itself (no files written).
       - name: Check formatting
-        run: cargo fmt --all --check
+        run: cargo fmt --all -- --check
 
       # Lint gate: clippy warnings are treated as errors (-D warnings).
       # Policy note: keep -D warnings as the enforced standard. If the early
@@ -61,13 +83,16 @@ jobs:
       # warnings and record the exception as an explicit open question in the
       # relevant ADR — then restore -D warnings once the crate matures.
       - name: Lint with clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # Builds every workspace member and its feature combinations as declared
-      # in node/Cargo.toml.
+      # Build gate: --workspace covers every member and --locked forbids any
+      # implicit update of node/Cargo.lock.
       - name: Build the workspace
-        run: cargo build
+        run: cargo build --workspace --locked
 
-      # Runs the unit and protocol tests of all workspace members.
+      # Test gate: unit, integration and doc tests of all workspace members,
+      # including the protocol conformance/property suites under
+      # node/crates/*/tests/. --locked keeps the tested dependency graph
+      # identical to the committed lock file.
       - name: Test the workspace
-        run: cargo test --all
+        run: cargo test --workspace --locked

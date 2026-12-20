@@ -36,6 +36,7 @@
 //! docs/architecture/data-plane.md §4.1 — lands with the M3 runtime
 //! decision (async vs sync threading model), not before.
 
+mod circuit;
 mod config;
 // Node identity key handling: the ML-KEM-768 decapsulation key and the
 // ML-DSA-65 signing key with their seed files (implemented, unaudited).

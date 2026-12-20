@@ -44,11 +44,10 @@ interface IZKVerifier {
      * @param publicInputs Public-input commitments.
      * @return verified True only if the proof verifies for the statement type.
      */
-    function verify(
-        bytes32 statementType,
-        bytes calldata proof,
-        bytes32[] calldata publicInputs
-    ) external view returns (bool);
+    function verify(bytes32 statementType, bytes calldata proof, bytes32[] calldata publicInputs)
+        external
+        view
+        returns (bool);
 }
 
 /**
@@ -65,9 +64,8 @@ interface IZKVerifierRegistry {
 
     /// @notice Verifies through the registry-bound verifier; false when no
     ///         verifier is registered for the statement type (fail-closed).
-    function verify(
-        bytes32 statementType,
-        bytes calldata proof,
-        bytes32[] calldata publicInputs
-    ) external view returns (bool);
+    function verify(bytes32 statementType, bytes calldata proof, bytes32[] calldata publicInputs)
+        external
+        view
+        returns (bool);
 }

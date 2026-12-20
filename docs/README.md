@@ -134,6 +134,7 @@ flowchart LR
 - [Delegation](validators/delegation.md) · [Rewards](validators/rewards.md) ·
   [Uptime](validators/uptime.md) · [AVAX fees](validators/avax-fees.md)
 - [Key management](validators/key-management.md) · [Monitoring](validators/monitoring.md)
+- [ACP-99 integration](validators/acp-99-integration.md)
 
 ### quill/ — post-quantum smart-account integration (UPSTREAM DEPENDENCY)
 
@@ -143,6 +144,7 @@ flowchart LR
 - [ERC-1271](quill/erc1271.md) · [Safe integration](quill/safe-integration.md) ·
   [Smart account](quill/smart-account.md)
 - [Wallet migration](quill/wallet-migration.md) · [Recovery](quill/recovery.md)
+- [Upstream readiness](quill/upstream-readiness.md)
 - [Upstream compatibility](quill/upstream-compatibility.md) · [Testing](quill/testing.md) ·
   [Security review](quill/security-review.md)
 
@@ -255,6 +257,7 @@ flowchart LR
 - [Unit testing](testing/unit-testing.md) · [Contract testing](testing/contract-testing.md) ·
   [Fuzzing](testing/fuzzing.md) · [Invariant testing](testing/invariant-testing.md)
 - [Blockchain testing](testing/blockchain-testing.md) ·
+  [Node testing](testing/node-testing.md) ·
   [Validator testing](testing/validator-testing.md) · [Quill testing](testing/quill-testing.md) ·
   [PQC interoperability](testing/pqc-interoperability.md)
 - [Payment testing](testing/payment-testing.md) · [VPN testing](testing/vpn-testing.md) ·
@@ -322,6 +325,7 @@ implementation status (Accepted ≠ implemented).
 - [ADR-0018 — Cryptographic agility (suite registry, downgrade policy)](adr/0018-cryptographic-agility.md)
 - [ADR-0019 — Blockchain/VPN plane separation](adr/0019-blockchain-vpn-separation.md)
 - [ADR-0020 — Client architecture](adr/0020-client-architecture.md)
+- [ADR-0021 — Node runtime model](adr/0021-node-runtime-model.md)
 
 ## Documentation standard
 

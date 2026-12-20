@@ -200,7 +200,7 @@ contract RewardsDistributor is Ownable2Step, ReentrancyGuard {
         if (amount == 0) revert Rewards__NothingToClaim(account);
         claimableOf[account] = 0;
         emit RewardsClaimed(account, amount);
-        (bool success, ) = account.call{value: amount}("");
+        (bool success,) = account.call{value: amount}("");
         if (!success) revert Rewards__TransferFailed();
     }
 

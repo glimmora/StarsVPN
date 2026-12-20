@@ -41,12 +41,14 @@ import {Treasury} from "../src/treasury/Treasury.sol";
 
 /// @dev Recipient that rejects every native transfer (no receive/fallback),
 ///      driving the Treasury__TransferFailed path of executeWithdrawal.
-contract Rejector { }
+contract Rejector {}
 
 contract TreasuryTest is Test {
     // Redeclared events (exact signatures) for vm.expectEmit assertions.
     event TreasuryDeposit(address indexed source, uint256 amountWei);
-    event WithdrawalQueued(uint256 indexed withdrawalId, address indexed to, uint256 amountWei, uint256 executableAfter);
+    event WithdrawalQueued(
+        uint256 indexed withdrawalId, address indexed to, uint256 amountWei, uint256 executableAfter
+    );
     event WithdrawalCanceled(uint256 indexed withdrawalId);
     event TreasuryWithdrawal(uint256 indexed withdrawalId, address indexed to, uint256 amountWei);
     event RewardsClaimed(address indexed account, uint256 amountWei);
@@ -216,19 +218,22 @@ contract TreasuryTest is Test {
 
         assertEq(treasury.nextWithdrawalId(), 4, "ids are monotonic");
 
-        (address toOne, uint256 amountOne, uint256 executableOne, Treasury.WithdrawalStatus statusOne) = treasury.withdrawals(1);
+        (address toOne, uint256 amountOne, uint256 executableOne, Treasury.WithdrawalStatus statusOne) =
+            treasury.withdrawals(1);
         assertEq(toOne, recipient);
         assertEq(amountOne, 3 ether);
         assertEq(executableOne, t0Anchor + delay, "executableAfter anchors at queue time");
         assertEq(uint8(statusOne), uint8(Treasury.WithdrawalStatus.Queued));
 
-        (address toTwo, uint256 amountTwo, uint256 executableTwo, Treasury.WithdrawalStatus statusTwo) = treasury.withdrawals(2);
+        (address toTwo, uint256 amountTwo, uint256 executableTwo, Treasury.WithdrawalStatus statusTwo) =
+            treasury.withdrawals(2);
         assertEq(toTwo, recipientTwo);
         assertEq(amountTwo, 5 ether);
         assertEq(executableTwo, t0Anchor + 100 + delay, "second id uses its own queue time");
         assertEq(uint8(statusTwo), uint8(Treasury.WithdrawalStatus.Queued));
 
-        (address toThree, uint256 amountThree, uint256 executableThree, Treasury.WithdrawalStatus statusThree) = treasury.withdrawals(3);
+        (address toThree, uint256 amountThree, uint256 executableThree, Treasury.WithdrawalStatus statusThree) =
+            treasury.withdrawals(3);
         assertEq(toThree, recipient);
         assertEq(amountThree, 1 ether);
         assertEq(executableThree, t0Anchor + 250 + delay, "third id uses its own queue time");

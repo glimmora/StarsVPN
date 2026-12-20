@@ -583,6 +583,7 @@ dependencies = [
  "stars-proto",
  "stars-wire",
  "toml",
+ "zeroize",
 ]
 
 [[package]]

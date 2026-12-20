@@ -1,9 +1,17 @@
-# Secret scanning for every push and every pull request.
+# Secret scanning and dependency auditing for every push and every pull request.
 #
 # Mandate per SPEC-CANON §10: "Secrets never in the repository; CI secret
 # scanning (gitleaks) enforced", and master spec Part XXI §47.
 #
-# How this job works:
+# Gates:
+#   1. gitleaks over the full git history (secrets in content).
+#   2. .env guard: a tracked .env file fails the build even if it holds no
+#      secret-looking value.
+#   3. cargo audit over node/Cargo.lock (RustSec advisories). The Foundry
+#      invariant gate lives in ci-contracts.yml / ci-fuzz-nightly.yml and is
+#      deliberately not duplicated here.
+#
+# How the gitleaks job works:
 # - gitleaks scans the full git history of the branch (fetch-depth: 0).
 # - The rule set comes from .gitleaks.toml at the repository root, which
 #   extends the strict gitleaks default detectors and adds no blanket
@@ -28,10 +36,15 @@ on:
 permissions:
   contents: read
 
+# Security scans are never cancelled in favour of a newer run: every push must
+# be scanned to completion. The group only serialises runs on the same ref.
+concurrency:
+  group: ci-security-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   gitleaks:
-    # Secret scanning gate. Security scans are never cancelled in favour of a
-    # newer run: every push must be scanned to completion.
+    # Secret scanning gate.
     name: gitleaks (secrets must never enter this repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -47,3 +60,37 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
+
+      # Guard: a tracked .env file is the most common way credentials enter a
+      # repository. gitleaks scans file CONTENT; this step fails on the file
+      # NAME, so an empty or non-secret .env is still rejected before it can
+      # collect real values later.
+      - name: Fail if a .env file is tracked
+        run: |
+          set -euo pipefail
+          tracked="$(git ls-files | grep -E '(^|/)\.env$' || true)"
+          if [ -n "${tracked}" ]; then
+            echo "::error::A .env file is tracked in git; untrack it and rotate any credential it held:"
+            printf '%s\n' "${tracked}"
+            exit 1
+          fi
+          echo "OK: no .env file is tracked."
+
+  cargo-audit:
+    # Dependency gate: every RustSec advisory that affects a crate recorded in
+    # node/Cargo.lock fails the run. Auditing runs on every push and pull
+    # request, exactly like the secret scan.
+    name: cargo audit (RustSec advisories)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      # Audits node/Cargo.lock against the RustSec advisory database. The action
+      # installs its own cargo-audit binary; the default GITHUB_TOKEN is enough
+      # and nothing beyond contents: read is granted.
+      - name: Audit Rust dependencies (RustSec)
+        uses: rustsec/audit-check@v2
+        with:
+          working-directory: node
