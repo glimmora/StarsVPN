@@ -55,7 +55,11 @@ campaign values ratified in [foundry.toml](../../contracts/foundry.toml); the Ru
   `fail_on_revert = false`; scheduled nightly — `nightly` profile, unseeded, 50,000 runs per
   property and 50,000 runs / depth 500 for invariants. The seed is deliberately not pinned in
   `foundry.toml`: a fixed `--fuzz-seed` is a PR-gate command-line option, and the nightly run
-  passes none. Values are re-baselined per release.
+  passes none. The PR gate in [ci-contracts.yml](../../.github/workflows/ci-contracts.yml) pins
+  the fixed seed `0x0000000000000000000000000000000000000000000000000000000000000001`, so a PR
+  failure reproduces deterministically on any machine; local runs may pass any `--fuzz-seed`,
+  while the nightly profile remains unseeded (`foundry.toml` keeps no seed). Values are
+  re-baselined per release.
 - **Rust fuzzing (candidates):** corpus directories committed, minimized regularly; a crash is
   triaged the same day on scheduled runs; coverage-guided iteration on the pinned toolchain.
 
@@ -107,6 +111,9 @@ plus staking tier constants, price publication bounds, and emergency pause scope
 
 Campaign values are ratified in [foundry.toml](../../contracts/foundry.toml) (§4.3); the nightly
 unseeded deep campaign runs via [ci-fuzz-nightly.yml](../../.github/workflows/ci-fuzz-nightly.yml).
+The PR gate in [ci-contracts.yml](../../.github/workflows/ci-contracts.yml) runs `forge test` with
+the §4.3 fixed seed, so contract-test failures there reproduce deterministically; the nightly
+workflow remains unseeded by design.
 Not implemented: Rust `cargo-fuzz` targets and committed seed corpora (the Foundry properties bound
 their inputs through the fixture's `boundAmount` helper instead). Nothing here is audited.
 
