@@ -159,4 +159,6 @@ Decision accepted and canonical for v0.1.0 as the v1 transport design. The hybri
 handshake is IMPLEMENTED (unaudited) in `node/crates/stars-crypto/src/hybrid.rs` and the nested
 symmetric onion layers in `node/crates/stars-crypto/src/onion.rs` (framing:
 `node/crates/stars-wire/src/onion.rs`); the UDP/TCP transport, the node and client listeners,
-and rekey timers do not exist, and no interoperability or performance tests have been run.
+and rekey timers do not exist, and no interoperability or performance tests have been run; the
+REKEY_SYNC epoch-confirmation message and the HKDF key-evolution chain it confirms are
+implemented (unaudited) in `stars-proto::rekey` / `stars-crypto::hybrid`, without rekey timers.
