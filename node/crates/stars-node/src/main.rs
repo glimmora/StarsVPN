@@ -800,4 +800,298 @@ metrics_bind = "127.0.0.1:9710"
             Ok(_) => panic!("a wrong-context signature must fail the handshake"),
         }
     }
+
+    // UDP loopback helpers for the networked test below. Both retry around
+    // the 20 ms read timeout instead of doing one blocking recv: loopback
+    // delivery is kernel-mediated and asynchronous to this process, so a
+    // datagram may not be observable on the very first attempt.
+
+    /// Sends `body` to `to` as one canonical stars_proto envelope frame of
+    /// the given message type and control-plane version.
+    fn send_frame(
+        sock: &std::net::UdpSocket,
+        to: &std::net::SocketAddr,
+        message_type: stars_proto::envelope::MessageType,
+        version: u8,
+        body: &[u8],
+    ) {
+        let frame = stars_proto::envelope::frame(message_type, version, body)
+            .expect("control frame fits one datagram");
+        sock.send_to(&frame, *to).expect("control datagram is sent");
+    }
+
+    /// Receives one envelope frame and returns its unpadded body, failing
+    /// the test when no well-formed frame of `expected` arrives within the
+    /// retry budget (50 attempts at the 20 ms read timeout, about 1 s).
+    fn recv_body(
+        sock: &std::net::UdpSocket,
+        expected: stars_proto::envelope::MessageType,
+    ) -> Vec<u8> {
+        let mut buf = [0u8; 4096];
+        for _ in 0..50 {
+            match sock.recv_from(&mut buf) {
+                Ok((count, _sender)) => {
+                    let (envelope, body) = stars_proto::envelope::unframe(&buf[..count])
+                        .expect("envelope frame decodes");
+                    assert_eq!(
+                        envelope.known_message_type(),
+                        Some(expected),
+                        "unexpected envelope type on the socket"
+                    );
+                    return body.to_vec();
+                }
+                Err(error) => {
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        || error.kind() == std::io::ErrorKind::TimedOut
+                    {
+                        continue;
+                    }
+                    panic!("udp recv failed: {error}");
+                }
+            }
+        }
+        panic!("no {expected:?} envelope arrived within the retry budget");
+    }
+
+    // Networked integration check: the one-hop handshake and one onion
+    // roundtrip over two real UDP sockets on loopback (ephemeral ports,
+    // sequential send/recv — each socket's receive buffer holds the datagram
+    // until the peer reads it, so no threads are needed). The control plane
+    // rides the canonical stars_proto envelope (CircuitSetup for the client's
+    // setup, NodeHello for the node's ack); data-plane onion packets are bare
+    // datagrams with no envelope — the split the M3 runtime will implement
+    // (docs/clients/client-protocol.md §4.2 vs docs/routing/packet-format.md
+    // §4.4). Everything is deterministic (seeded RNGs, seed-derived
+    // identities) and bound to no fixed port.
+    #[test]
+    fn loopback_one_hop_handshake_and_onion_over_udp() {
+        use crate::identity::test_support::TestRng;
+        use crate::identity::NodeIdentity;
+        use stars_crypto::aead::AEAD_CHACHA20_POLY1305;
+        use stars_crypto::hybrid::{HopSetupParams, Initiator, Responder};
+        use stars_crypto::kdf::KDF_HKDF_SHA256;
+        use stars_crypto::kem::KEM_X25519_PLUS_ML_KEM_768;
+        use stars_crypto::mldsa::{self, MlDsa65Key};
+        use stars_crypto::onion::{peel_onion, seal_onion, Direction, LayerSpec};
+        use stars_crypto::replay::ReplayWindow;
+        use stars_crypto::sig::SIG_CONTEXT_SETUP_ACK;
+        use stars_proto::envelope::MessageType;
+        use stars_wire::onion::HopHint;
+        use stars_wire::PacketHeader;
+        use std::net::UdpSocket;
+        use std::time::Duration;
+
+        // Client and node sockets on loopback ephemeral ports.
+        let client = UdpSocket::bind("127.0.0.1:0").expect("client socket binds");
+        let node = UdpSocket::bind("127.0.0.1:0").expect("node socket binds");
+        for sock in [&client, &node] {
+            sock.set_read_timeout(Some(Duration::from_millis(20)))
+                .expect("read timeout is set");
+        }
+        let client_addr = client.local_addr().expect("client address");
+        let node_addr = node.local_addr().expect("node address");
+
+        // One seeded node identity: the client knows the encapsulation key
+        // bytes and the ML-DSA-65 verification-key hash from the directory
+        // entry; the node holds the keys themselves.
+        let identity = NodeIdentity::from_seeds(&[0xe1u8; 64], &[0x71u8; 32]);
+        let responder = Responder::new(identity.mlkem_key().clone(), identity.vk_hash());
+        let signing_key = MlDsa65Key::from_seed(&[0x51u8; 32]);
+        let vk = signing_key.verification_key();
+
+        let params = HopSetupParams {
+            kem_suite: KEM_X25519_PLUS_ML_KEM_768,
+            kdf_suite: KDF_HKDF_SHA256,
+            aead_suite: AEAD_CHACHA20_POLY1305,
+            hop_index: 0,
+            hop_count: 1,
+            circuit_id: 0xc2c2_c2c2,
+            circuit_nonce: [0xd1; 32],
+            client_identity_commitment: [0xd2; 32],
+            quote_hash: [0xd3; 32],
+            escrow_id: [0xd4; 32],
+        };
+
+        // --- Client -> node: the setup rides a CircuitSetup envelope --------
+        let (setup, initiator) = Initiator::start(
+            &params,
+            &identity.ek_bytes(),
+            identity.vk_hash(),
+            &mut TestRng::new(51),
+        )
+        .expect("setup starts");
+        let proto_setup = stars_proto::hop_setup::HopSetup {
+            version: setup.version,
+            kem_suite: setup.kem_suite,
+            kdf_suite: setup.kdf_suite,
+            aead_suite: setup.aead_suite,
+            hop_index: setup.hop_index,
+            hop_count: setup.hop_count,
+            circuit_id: setup.circuit_id,
+            circuit_nonce: setup.circuit_nonce,
+            client_identity_commitment: setup.client_identity_commitment,
+            ml_kem_ek_hash: setup.ml_kem_ek_hash,
+            client_nonce: setup.client_nonce,
+            client_x25519_pk: setup.client_x25519_pk,
+            quote_hash: setup.quote_hash,
+            escrow_id: setup.escrow_id,
+            ml_kem_ciphertext: setup.ml_kem_ciphertext,
+        };
+        let proto_bytes = proto_setup.encode();
+        assert_eq!(
+            &proto_bytes[1..],
+            setup.transcript_bytes().as_slice(),
+            "codec and transcript layouts diverge"
+        );
+        send_frame(
+            &client,
+            &node_addr,
+            MessageType::CircuitSetup,
+            stars_proto::PROTOCOL_VERSION,
+            &proto_bytes,
+        );
+
+        // --- Node: unframe, decode, reconstruct the crypto-typed setup ------
+        let body = recv_body(&node, MessageType::CircuitSetup);
+        let wire_setup = stars_proto::hop_setup::HopSetup::decode(&body).expect("setup decodes");
+        let received_setup = stars_crypto::hybrid::HopSetup {
+            version: wire_setup.version,
+            kem_suite: wire_setup.kem_suite,
+            kdf_suite: wire_setup.kdf_suite,
+            aead_suite: wire_setup.aead_suite,
+            hop_index: wire_setup.hop_index,
+            hop_count: wire_setup.hop_count,
+            circuit_id: wire_setup.circuit_id,
+            circuit_nonce: wire_setup.circuit_nonce,
+            client_identity_commitment: wire_setup.client_identity_commitment,
+            ml_kem_ek_hash: wire_setup.ml_kem_ek_hash,
+            client_nonce: wire_setup.client_nonce,
+            client_x25519_pk: wire_setup.client_x25519_pk,
+            quote_hash: wire_setup.quote_hash,
+            escrow_id: wire_setup.escrow_id,
+            ml_kem_ciphertext: wire_setup.ml_kem_ciphertext,
+        };
+        // The codec roundtrip over the socket preserved the handshake
+        // message byte for byte.
+        assert_eq!(received_setup, setup, "setup survives the UDP roundtrip");
+
+        // Real ML-DSA-65 signer: the ack is hedged-signed under the pinned
+        // setup-ack context with a seeded RNG.
+        let (ack, node_chain) = responder
+            .respond(&received_setup, [0x5bu8; 32], &mut TestRng::new(52), |message| {
+                signing_key.sign(SIG_CONTEXT_SETUP_ACK, message, &mut TestRng::new(53))
+            })
+            .expect("node responds");
+        let proto_ack = stars_proto::hop_setup::HopSetupAck {
+            version: ack.version,
+            kem_suite: ack.kem_suite,
+            kdf_suite: ack.kdf_suite,
+            aead_suite: ack.aead_suite,
+            node_identity_commitment: ack.node_identity_commitment,
+            node_nonce: ack.node_nonce,
+            node_x25519_pk: ack.node_x25519_pk,
+            confirm_tag: ack.confirm_tag,
+            signature: ack.signature.clone(),
+        };
+        let ack_bytes = proto_ack.encode().expect("ack encodes");
+        assert_eq!(
+            &ack_bytes[..stars_proto::hop_setup::HOP_SETUP_ACK_TRANSCRIPT_BYTES],
+            ack.signed_bytes().as_slice(),
+            "codec and signed-transcript layouts diverge"
+        );
+
+        // --- Node -> client: the ack rides a NodeHello envelope -------------
+        send_frame(
+            &node,
+            &client_addr,
+            MessageType::NodeHello,
+            stars_proto::PROTOCOL_VERSION,
+            &ack_bytes,
+        );
+
+        // --- Client: mirror-check the wire bytes, verify, complete ----------
+        let ack_body = recv_body(&client, MessageType::NodeHello);
+        let wire_ack = stars_proto::hop_setup::HopSetupAck::decode(&ack_body).expect("ack decodes");
+        let crypto_ack = stars_crypto::hybrid::HopSetupAck {
+            version: wire_ack.version,
+            kem_suite: wire_ack.kem_suite,
+            kdf_suite: wire_ack.kdf_suite,
+            aead_suite: wire_ack.aead_suite,
+            node_identity_commitment: wire_ack.node_identity_commitment,
+            node_nonce: wire_ack.node_nonce,
+            node_x25519_pk: wire_ack.node_x25519_pk,
+            confirm_tag: wire_ack.confirm_tag,
+            signature: wire_ack.signature,
+        };
+        // The ack survived the socket byte for byte, and the received bytes'
+        // signed region is exactly the message the ML-DSA-65 signature
+        // covers.
+        assert_eq!(crypto_ack, ack, "ack survives the UDP roundtrip");
+        assert_eq!(
+            &ack_body[..stars_proto::hop_setup::HOP_SETUP_ACK_TRANSCRIPT_BYTES],
+            crypto_ack.signed_bytes().as_slice(),
+            "wire bytes and signed-transcript layouts diverge"
+        );
+        let (client_chain, _transcript) = initiator
+            .complete(&crypto_ack, |message: &[u8], signature: &[u8]| {
+                mldsa::verify(&vk, SIG_CONTEXT_SETUP_ACK, message, signature)
+            })
+            .expect("handshake completes over the socket");
+        // Both sides derived the same epoch-0 keys from a real UDP exchange.
+        assert_eq!(client_chain.keys(), node_chain.keys());
+
+        // --- Data plane: one onion layer as a bare datagram ------------------
+        let keys = client_chain.keys();
+        // A one-hop circuit has no next relay: the node IS the exit, so the
+        // only legal in-band hint is DELIVER (seal_onion enforces that the
+        // exit layer carries it). The client's routing intent ("send to the
+        // node") lives in the UDP destination below, not in the hint.
+        let layers = [LayerSpec {
+            keys: &keys.forward,
+            header: PacketHeader::new(KEM_X25519_PLUS_ML_KEM_768, 0xc2c2_c2c2, 0, 1, 0, 0)
+                .expect("valid header"),
+            hop_hint: HopHint::DELIVER,
+            padding: &[0u8; 4],
+        }];
+        let payload = b"StarsVPN loopback payload: the node reads exactly this.";
+        let packet = seal_onion(payload, &layers, Direction::Forward).expect("onion seals");
+        assert!(packet.len() <= 1400, "onion packet fits one datagram");
+
+        // Data-plane packets are raw: no envelope, just the stars-wire packet
+        // in the datagram.
+        client
+            .send_to(&packet, node_addr)
+            .expect("onion datagram is sent");
+        let mut datagram = [0u8; 2048];
+        let mut received: Option<&[u8]> = None;
+        for _ in 0..50 {
+            match node.recv(&mut datagram) {
+                Ok(count) => {
+                    received = Some(&datagram[..count]);
+                    break;
+                }
+                Err(error) => {
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        || error.kind() == std::io::ErrorKind::TimedOut
+                    {
+                        continue;
+                    }
+                    panic!("onion datagram recv failed: {error}");
+                }
+            }
+        }
+        let raw_packet = received.expect("onion datagram arrives within the retry budget");
+
+        // The node peels its one layer with a fresh replay window: the suite
+        // rides the header, the hint is DELIVER, and the payload is intact.
+        let mut window = ReplayWindow::new();
+        let peeled = peel_onion(raw_packet, &keys.forward, Direction::Forward, &mut window)
+            .expect("node peels the layer");
+        assert_eq!(
+            peeled.header.suite_id, KEM_X25519_PLUS_ML_KEM_768,
+            "the 0x0301 suite rides the header"
+        );
+        assert!(peeled.hop_hint.is_deliver(), "exit hint is DELIVER");
+        assert_eq!(peeled.inner, payload, "payload survives the roundtrip");
+    }
 }
