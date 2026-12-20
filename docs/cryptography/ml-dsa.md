@@ -1,6 +1,6 @@
 # ML-DSA (FIPS 204) — Module-Lattice Digital Signature in StarsVPN
 
-**Canonical parameters:** [../../SPEC-CANON.md](../../SPEC-CANON.md) §5 · **Status:** PROPOSED
+**Canonical parameters:** [../../SPEC-CANON.md](../../SPEC-CANON.md) §5 · **Status:** IMPLEMENTED (unaudited) for off-chain node-identity signing; on-chain verification is an **UPSTREAM DEPENDENCY**
 
 ## 1. Purpose
 
@@ -98,8 +98,10 @@ signing simulation where feasible; on-chain verification tests gated on the upst
 
 ## 9. Implementation status
 
-**PROPOSED** — ML-DSA-65 is the canonical v1 identity signature; no StarsVPN implementation
-exists. The on-chain verification path is **UPSTREAM DEPENDENCY** (Quill precompile,
+**IMPLEMENTED (unaudited)** — off-chain node-identity signing is coded in
+`node/crates/stars-crypto/src/mldsa.rs`, which wraps the maintained `ml-dsa` 0.1 crate (FIPS 204)
+with hedged signing, 32-byte seed key files, and the pinned `starsvpn/identity/setup-ack` context.
+The on-chain verification path remains an **UPSTREAM DEPENDENCY** (Quill precompile,
 [../quill/mldsa-precompile.md](../quill/mldsa-precompile.md)).
 
 ## 10. Related documents

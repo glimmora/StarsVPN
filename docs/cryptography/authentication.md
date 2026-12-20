@@ -32,13 +32,15 @@ provides channel integrity ([ml-dsa.md](ml-dsa.md)).
 |---|---|---|
 | Node discovery/announcement, setup acknowledgments | Node identity key | Clients, adjacent relays, directory |
 | Provider registration evidence | Node identity key (registration records) | Registry / verification contracts, clients |
-| Usage receipts (session, counters, interval, pricing version) | Node identity key ([../adr/0017-escrow-and-settlement.md](../adr/0017-escrow-and-settlement.md)) | Clients, accounting, settlement |
-| Release manifests | Node/governance identity key; SLH-DSA anchor where justified ([slh-dsa.md](slh-dsa.md)) | All clients at update time |
+| Usage receipts (session, counters, interval, pricing version) — proposed | Node identity key ([../adr/0017-escrow-and-settlement.md](../adr/0017-escrow-and-settlement.md)) | Clients, accounting, settlement |
+| Release manifests — proposed | Node/governance identity key; SLH-DSA anchor where justified ([slh-dsa.md](slh-dsa.md)) | All clients at update time |
 | Configuration distribution | Governance/config signing key | All nodes and clients |
-| Handshake acknowledgments (inside transcript) | Node identity key | Circuit peers, at setup |
+| Handshake acknowledgments (inside transcript) — implemented, unaudited | Node identity key | Circuit peers, at setup |
 
 Every signature carries its FIPS 204 context string and the suite identifier; unknown suite
-identifiers fail closed.
+identifiers fail closed. Implementation status per surface (see §9): only the setup-ack
+handshake signature is implemented (unaudited, via `stars-crypto/src/mldsa.rs`); receipts,
+manifests, and configuration signatures remain **PROPOSED**.
 
 ### 4.2 Why AEAD alone is insufficient for origin authentication across hops
 
@@ -106,7 +108,9 @@ window edges ([../testing/pqc-interoperability.md](../testing/pqc-interoperabili
 
 ## 9. Implementation status
 
-**PROPOSED** — authentication design canonical for v0.1.0; no implementation exists. On-chain
+**PARTIALLY IMPLEMENTED (unaudited)** — the setup-ack signature surface is implemented in
+`node/crates/stars-crypto/src/mldsa.rs` with the pinned `starsvpn/identity/setup-ack` context
+(§4.1); the receipt, manifest, and configuration signature surfaces remain **PROPOSED**. On-chain
 verification paths are **UPSTREAM DEPENDENCY** (Quill precompile). Replay-window size, staleness
 window, and clock tolerance are candidate parameters.
 
