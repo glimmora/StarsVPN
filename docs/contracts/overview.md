@@ -141,10 +141,12 @@ supply invariant checks ([../blockchain/genesis.md](../blockchain/genesis.md)).
 
 ## 9. Implementation status
 
-**PROPOSED** — the contracts exist only as interface-level skeletons in `contracts/` (Foundry
-scaffold); every design in this directory is unimplemented, unaudited, and undeployed (vocabulary
-per [SPEC-CANON.md §0](../../SPEC-CANON.md)). The validator-manager and native-staking modules
-carry an **UPSTREAM DEPENDENCY** element (pinned icm-contracts release).
+**IMPLEMENTED (unaudited)** — the `contracts/` Foundry project carries behavioral code at skeleton
+depth with 112 green tests (90 unit, 8 invariant, 14 fuzz); every design in this directory is
+unaudited and undeployed, and deliberate code-versus-doc deviations are recorded in
+[../../contracts/README.md](../../contracts/README.md) (vocabulary per
+[SPEC-CANON.md §0](../../SPEC-CANON.md)). The validator-manager and native-staking modules keep
+their **UPSTREAM DEPENDENCY** element (pinned icm-contracts release).
 
 ## 10. Related documents
 

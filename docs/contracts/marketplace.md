@@ -132,8 +132,10 @@ checked by state-diff tests); governance-only parameter changes
 
 ## 9. Implementation status
 
-**PROPOSED** — `Marketplace` exists only as an interface-level skeleton in `contracts/`; this
-design is unimplemented, unaudited, and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — `Marketplace` is implemented at skeleton depth in `contracts/`
+(read-only, no events by design) and deployed in the shared invariant/fuzz fixture; it has no
+dedicated unit suite and is unaudited and undeployed
+([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents
 
