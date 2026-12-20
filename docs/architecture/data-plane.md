@@ -81,7 +81,10 @@ traffic follows the same layers in reverse so each node can only peel what belon
 - **Rekey:** each hop key is forward-secure across epochs: the next epoch key is derived via
   HKDF-SHA-256 from the current epoch key material (key-evolution chain), on a v1 schedule (constant,
   candidate — to be fixed with benchmarks before interoperability freeze). After rekey, old epoch keys
-  are erased, so recorded past traffic cannot be decrypted if a node key is later compromised.
+  are erased, so recorded past traffic cannot be decrypted if a node key is later compromised (the
+  key-evolution chain is implemented, unaudited: `stars-crypto::hybrid::HopKeyChain::advance` + the
+  REKEY_SYNC epoch-confirmation codec in `stars-proto::rekey`; the rekey interval itself remains a
+  candidate M3 constant).
 
 ### 4.4 MTU and packet sizing
 
@@ -155,7 +158,8 @@ MTU/fragmentation checks; leak tests (DNS, IPv4/IPv6) and kill-switch tests per 
 
 **PROPOSED** — the data plane is fully designed; `node/` contains a Rust workspace scaffold only. No
 protocol run, benchmark, or interop test has occurred. Cover traffic: **PROPOSED**, optional, off by
-default.
+default. Rekey-chain epoch confirmation: IMPLEMENTED (unaudited) at the codec/derivation level;
+rekey timers and the runtime flow do not exist.
 
 ## 10. Related documents
 
