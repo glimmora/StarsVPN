@@ -143,3 +143,28 @@ before genesis.
 PROPOSED — with an UPSTREAM DEPENDENCY element: the preferred candidate is accepted, but its
 final confirmation depends on verifying the actual icm-contracts interface at the pinned
 release. No staking manager is deployed.
+
+## Conflict recorded 2026-12-20
+
+The upstream verification pass recorded in
+[../validators/acp-99-integration.md](../validators/acp-99-integration.md) surfaced a conflict
+this ADR did not anticipate: the upstream `NativeTokenStakingManager` **mints validator rewards
+through the Native Minter precompile on every withdrawal**, while this repository forbids
+enabling any minting precompile and fixes the STV maximum supply at 21,000,000 created entirely
+at genesis ([SPEC-CANON.md](../../SPEC-CANON.md) §2, [../ROADMAP.md](../ROADMAP.md) M1 exit
+criteria: "no minting precompile enabled").
+
+The two candidate resolutions, neither adopted yet:
+
+1. **Keep the upstream manager and fund rewards from a pre-allocated on-chain pool** — requires
+   overriding the upstream reward source (a fork or a wrapper), which reintroduces audit drift.
+2. **Keep the no-minting rule and use a non-minting staking manager** — accept that rewards are
+   paid from the genesis rewards pool through a StarsVPN-owned distribution path, and treat
+   upstream's mint-on-withdraw as a rejected deviation to be documented in the pinned-release
+   verification.
+
+Resolution requires reading the reward-calculation and withdrawal path of the exact pinned
+icm-contracts release (see `ExampleRewardCalculator` and `NativeTokenStakingManager` in
+`ava-labs/icm-contracts`, `validator-manager-v2.1.0`) and a decision on whether the genesis
+rewards pool is sized to pay validator rewards for the intended horizon. Until then the
+preferred-candidate status in this ADR is **conditional**, not confirmed.

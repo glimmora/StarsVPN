@@ -76,7 +76,7 @@ cargo fmt --all --check
 ```
 
 CI runs the equivalent gates `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`,
-`cargo build`, and `cargo test --all`; in this virtual workspace `--all` and `--workspace` select
+`cargo build --workspace --locked`, and `cargo test --workspace --locked`; in this virtual workspace `--all` and `--workspace` select
 the same members.
 
 Narrower runs:
