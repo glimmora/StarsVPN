@@ -39,3 +39,10 @@ bin/
 .DS_Store
 Thumbs.db
 *.swp
+
+# client signing material / wallets — never commit
+*.jks
+*.keystore
+*.kdbx
+*.crt
+*.cer

@@ -1,8 +1,8 @@
 # StarsVPN Contracts — Foundry Project (Solidity on the StarsVPN L1)
 
 **Status:** PROPOSED skeleton (vocabulary per [SPEC-CANON.md §0](../SPEC-CANON.md)).
-This is a compile-and-test contract skeleton: CI builds it and runs the unit
-suites; **nothing is deployed to any network, no audit has occurred, and no
+This is a compile-and-test contract skeleton: CI builds it and runs the unit,
+invariant, and fuzz suites; **nothing is deployed to any network, no audit has occurred, and no
 benchmark has been run.** The designs this code sketches live in
 [docs/contracts/](../docs/contracts/overview.md); where code and design docs
 disagree, the reconciliation notes below govern until an implementation review
@@ -17,9 +17,12 @@ forge test    # runs the forge-std unit suites
 
 Toolchain: Foundry (stable). Compiler pin: `solc = "0.8.24"` in `foundry.toml`
 (every file carries `pragma solidity ^0.8.24`). Optimizer: on, 200 runs.
-Foundry has been exercised locally during the foundation session (forge
-1.6.0-nightly: `forge build` clean, `forge test` 29/29 passing across the three
-suites) and CI re-verifies on every change with the stable toolchain.
+Foundry has been exercised locally (`forge build` clean; `forge test` 51/51
+passing: 29 unit tests across the three suites, 8 invariant tests in
+`test/InvariantTests.t.sol`, and 14 fuzz tests in `test/FuzzTests.t.sol` at
+5,000 runs each) and CI re-verifies on every change with the stable toolchain.
+Campaign values live in `foundry.toml`; the nightly unseeded deep campaign is
+[.github/workflows/ci-fuzz-nightly.yml](../.github/workflows/ci-fuzz-nightly.yml).
 
 ## Dependency policy
 
@@ -154,6 +157,13 @@ contracts/
 │   ├── treasury/         # Treasury
 │   ├── governance/       # StarsGovernor
 │   └── quill/            # ERC1271Adapter (+ ISignatureGate)
-├── test/                 # forge-std suites (registry, staking, escrow+settlement)
+├── test/
+│   ├── StarsFixture.sol      # shared full-system deployment fixture (fuzz + invariant suites)
+│   ├── StarsSystemHandler.sol # bounded action handler + ghost sums for the invariant runner
+│   ├── InvariantTests.t.sol  # 8 invariant_* tests (INV-1..INV-7 catalog)
+│   ├── FuzzTests.t.sol       # 14 stateless property tests (5,000 runs each)
+│   ├── ProviderRegistry.t.sol # unit suite (12)
+│   ├── ProviderStaking.t.sol  # unit suite (8)
+│   └── EscrowSettlement.t.sol # unit suite (9)
 └── script/               # Deploy.s.sol (design artifact; never executed)
 ```

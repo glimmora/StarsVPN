@@ -6,14 +6,51 @@ All notable changes to StarsVPN are documented in this file. The format is based
 pre-alpha: interfaces, candidate parameters, and file layouts may change without notice, and no
 0.y.z state should be read as production-ready. Feature status uses the vocabulary of
 [SPEC-CANON.md §0](../SPEC-CANON.md); this changelog never marks a feature `IMPLEMENTED` on the
-basis of skeletons or documents alone.
+basis of skeletons or documents alone. Per-release `Added` / `Changed` / `Fixed` headings repeat by
+Keep a Changelog design, so the duplicate-heading rule is relaxed for this file only.
+
+<!-- markdownlint-disable MD024 -->
 
 ## [Unreleased]
 
 Preparation for milestone **M1 — Chain & STV** (master-spec Phases 4–5: sovereign L1 deployment,
 genesis, validator management, native-STV staking, tokenomics finalization; see
 [ROADMAP.md](ROADMAP.md)). Actual entries are recorded under this heading only when work merges;
-planned work items are not recorded as changes in advance.
+planned work items are not recorded as changes in advance. All code listed below is **IMPLEMENTED
+but unaudited**: no audit, deployment, or benchmark has occurred.
+
+### Added
+
+- ML-KEM-768, ChaCha20-Poly1305, HKDF-SHA-256, suite registry, hybrid handshake, and onion
+  sealing at [stars-crypto](../node/crates/stars-crypto/src/lib.rs) — IMPLEMENTED (unaudited).
+- 16-byte packet header with `suite_id` plus onion `HopHint` and layer-body framing at
+  [stars-wire](../node/crates/stars-wire/src/lib.rs) — IMPLEMENTED (unaudited).
+- Canonical envelope, HopSetup (1325 B) / HopSetupAck codecs, and the 31-code error enum at
+  [stars-proto](../node/crates/stars-proto/src/envelope.rs) — IMPLEMENTED (unaudited).
+- ML-KEM-768 node identity (seed file mode 0o600) and a three-hop circuit integration test
+  at [stars-node](../node/crates/stars-node/src/identity.rs) — IMPLEMENTED (unaudited).
+- Invariant (8) and fuzz (14) suites at [InvariantTests.t.sol](../contracts/test/InvariantTests.t.sol)
+  and [FuzzTests.t.sol](../contracts/test/FuzzTests.t.sol) — IMPLEMENTED (unaudited).
+- Shared test fixture and system handler at [StarsFixture.sol](../contracts/test/StarsFixture.sol)
+  and [StarsSystemHandler.sol](../contracts/test/StarsSystemHandler.sol) — IMPLEMENTED (unaudited).
+- Nightly unseeded deep fuzz/invariant campaign workflow at
+  [ci-fuzz-nightly.yml](../.github/workflows/ci-fuzz-nightly.yml) — IMPLEMENTED (unaudited).
+
+### Changed
+
+- Error-code registry frozen: decimal-only, [errors.md](api/errors.md) §4.2 the single numeric
+  source, hex `0x0NNN` retired (suite-id collision), `3004` RESERVED — IMPLEMENTED (unaudited).
+- `EscrowRefunded` aligned across [events.md](api/events.md) and code: single emitter
+  `EscrowVault.refund()`, signature `(escrowId, client, amountWei)` — IMPLEMENTED (unaudited).
+- Wire packet header 14 → 16 bytes (added `suite_id`) at
+  [stars-wire](../node/crates/stars-wire/src/lib.rs) — IMPLEMENTED (unaudited).
+
+### Fixed
+
+- HKDF output longer than 255 × HashLen is refused with `OutputTooLong` instead of panicking
+  at [kdf_hkdf.rs](../node/crates/stars-crypto/src/kdf_hkdf.rs) — IMPLEMENTED (unaudited).
+- Stale implementation-status statements in the testing and contract docs corrected to the
+  current suites (51 contract tests green, 113 Rust tests green) — documentation fix.
 
 ## [0.1.0] - 2026-12-19
 
@@ -66,3 +103,5 @@ Nothing in this release is deployed to any network, audited, or benchmarked.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) · Versioning:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Given the pre-alpha stage, 0.x minor
 versions track the milestone roadmap in [ROADMAP.md](ROADMAP.md).
+
+<!-- markdownlint-enable MD024 -->

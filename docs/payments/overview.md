@@ -105,8 +105,9 @@ the precompile).
 
 Client voucher signatures are unforgeable under the wallet's credential; node receipts are
 unforgeable under ML-DSA-65 node identity; escrow and settlement enforce conservation
-(`locked == settled + refunded + held`) and idempotency; accounting is trusted only for efficiency —
-every claim is re-verified on-chain before any funds move.
+(`locked == claimed + refunded + held + remaining`, [escrow.md](../contracts/escrow.md) §4.5) and
+idempotency; accounting is trusted only for efficiency — every claim is re-verified on-chain before
+any funds move.
 
 ## 7. Limitations
 

@@ -1,14 +1,14 @@
 # Contract Testing — Foundry Suites for the StarsVPN Contract System
 
-**Status:** PROPOSED (skeleton compile-level only) · **Canonical:** [SPEC-CANON.md](../../SPEC-CANON.md) §2, §7, §10 · **Spec:** [../SPEC.md](../SPEC.md) Part XII §28
+**Status:** PARTIALLY IMPLEMENTED (51 tests green: 29 unit + 8 invariant + 14 fuzz; forked-L1 and gas rows open; unaudited) · **Canonical:** [SPEC-CANON.md](../../SPEC-CANON.md) §2, §7, §10 · **Spec:** [../SPEC.md](../SPEC.md) Part XII §28
 
 ## 1. Purpose
 
 Specify the Foundry contract-test program: the per-contract positive and negative case matrix for
 the StarsVPN contract skeleton (registry, staking, escrow, vouchers, settlement, rewards, treasury,
 governor, ERC-1271 adapter), the test environments, and the honest boundary between what today's
-skeleton tests cover and what the future suite must add. Nothing here has run; this file defines
-what must pass before any deployment milestone.
+skeleton tests cover and what the future suite must add. The in-memory Foundry layers now run
+(§9); this file defines what must pass before any deployment milestone.
 
 ## 2. Scope
 
@@ -23,8 +23,9 @@ The contract inventory is fixed by [../contracts/overview.md](../contracts/overv
 layered strategy by [../contracts/security.md](../contracts/security.md) §4.3 (unit → fuzz →
 invariant → static analysis → audit). The v0.1.0 skeleton is interface-level scaffolding
 ([../CHANGELOG.md](../CHANGELOG.md) 0.1.0): its CI proves compilation and, at most, that
-constructors deploy on a blank EVM. **No behavioral claim can honestly be made about it.** This
-document is the specification of the real suite that Phase 7 (M2) must deliver.
+constructors deploy on a blank EVM. **No behavioral claim can honestly be made about that release.**
+This document is the specification of the real suite that Phase 7 (M2) must deliver; its
+in-memory unit, fuzz, and invariant layers now exist (§9), the forked-L1 layers do not.
 
 ## 4. Design
 
@@ -53,10 +54,13 @@ at chain level.
 | `StarsGovernor` | parameter change via multisig + timelock; parameter version recorded; scoped emergency pause halts only new quotes/locks/batches | unauthorized parameter change; pause that blocks permissionless refunds or moves funds (forbidden by design, [../contracts/governance.md](../contracts/governance.md) §4.5) |
 | ERC-1271 adapter | valid smart-account signature accepted via `isValidSignature` | wrong signer; malformed payload; adapter accepts a classical signature where policy requires PQ ([../contracts/quill-integration.md](../contracts/quill-integration.md)) |
 
-### 4.3 Skeleton coverage vs future suite — the honest boundary
+### 4.3 Current coverage vs future suite — the honest boundary
 
-- **Skeleton tests today:** compilation (`forge build`) and deployment smoke at most — no protocol
-  logic exists to test behaviorally; nothing has been verified beyond "the scaffold compiles".
+- **Tests today:** 51 green on the in-memory EVM (§9): behavioral unit suites for `ProviderRegistry`,
+  `ProviderStaking`, and `EscrowVault` + `Settlement` (with `Vouchers` and the ERC-1271 adapter on
+  the settlement path), 14 bounded property tests, and 8 stateful invariants. `Rewards`, `Treasury`,
+  and `StarsGovernor` are exercised only through settlement, handler, and fuzz paths — no dedicated
+  unit suite exists for them, and nothing has run on a forked L1.
 - **Future suite (this matrix):** every row above, plus fuzzed arithmetic and the standing
   invariants of [invariant-testing.md](invariant-testing.md); gas for maximal batches and
   pause/unpause measured on the pinned release and recorded
@@ -89,7 +93,20 @@ Self-referential: §4.2 is the requirement matrix; the audit-readiness checklist
 
 ## 9. Implementation status
 
-**PROPOSED** — the matrix is defined; no behavioral contract test exists or has passed.
+**PARTIALLY IMPLEMENTED** — 51 tests are green on the in-memory Foundry EVM (`forge test -vvv` in
+[ci-contracts.yml](../../.github/workflows/ci-contracts.yml); nightly deep campaign in
+[ci-fuzz-nightly.yml](../../.github/workflows/ci-fuzz-nightly.yml)):
+
+| Layer | Tests | Files |
+|---|---|---|
+| Unit | 29 (EscrowSettlement 9, ProviderRegistry 12, ProviderStaking 8) | [EscrowSettlement.t.sol](../../contracts/test/EscrowSettlement.t.sol), [ProviderRegistry.t.sol](../../contracts/test/ProviderRegistry.t.sol), [ProviderStaking.t.sol](../../contracts/test/ProviderStaking.t.sol) |
+| Invariant | 8 | [InvariantTests.t.sol](../../contracts/test/InvariantTests.t.sol) |
+| Fuzz | 14 (5,000 runs each) | [FuzzTests.t.sol](../../contracts/test/FuzzTests.t.sol) |
+| Shared helpers | — | [StarsFixture.sol](../../contracts/test/StarsFixture.sol), [StarsSystemHandler.sol](../../contracts/test/StarsSystemHandler.sol) |
+
+Still open: dedicated unit rows for `Vouchers` (beyond the settlement path), `Rewards`, `Treasury`,
+and the ERC-1271 adapter; the forked-L1 environment of §4.1; gas measurement on the pinned
+release. Nothing here is audited.
 
 ## 10. Related documents
 

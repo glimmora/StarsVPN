@@ -22,10 +22,10 @@ via_ir = true
 
 # Fuzz + invariant campaign configuration (docs/testing/fuzzing.md §4.3,
 # docs/testing/invariant-testing.md §4.2 — candidate values ratified here).
-# The PR gate runs the default profile; the nightly workflow selects the
-# `nightly` profile for the deep unseeded run. The seed stays OUT of this
-# file on purpose: the PR command line passes --fuzz-seed for determinism,
-# while nightly must remain unseeded.
+# The PR gate runs the default profile; pass --fuzz-seed on the command line
+# for a reproducible local run. The seed stays OUT of this file on purpose:
+# the nightly workflow selects the `nightly` profile for the deep run and
+# must remain unseeded.
 [fuzz]
 runs = 5000
 

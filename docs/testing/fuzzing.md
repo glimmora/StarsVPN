@@ -1,6 +1,6 @@
 # Fuzzing — Randomized Testing Targets, Corpora, and CI Policy
 
-**Status:** PROPOSED (no fuzz target exists or has run) · **Canonical:** [SPEC-CANON.md](../../SPEC-CANON.md) §10 · **Spec:** [../SPEC.md](../SPEC.md) §47 (Fuzzing, Invariant tests workflows)
+**Status:** PARTIALLY IMPLEMENTED (14 Foundry property tests green in `contracts/test/FuzzTests.t.sol`; Rust `cargo-fuzz` targets not started; unaudited) · **Canonical:** [SPEC-CANON.md](../../SPEC-CANON.md) §10 · **Spec:** [../SPEC.md](../SPEC.md) §47 (Fuzzing, Invariant tests workflows)
 
 ## 1. Purpose
 
@@ -21,8 +21,9 @@ owns the campaign mechanics (seeds, runs, depth, corpora, CI policy).
 Foundry supports property tests (`forge test` with bound parameters) and stateful invariant suites
 (`forge test` invariant targets with configurable runs/depth); Rust exposes comparable harnesses
 via `cargo-fuzz`/libFuzzer (candidate selection to be pinned when `node/` gains its first target).
-The master spec lists fuzzing and invariant testing as mandatory CI workflows (§47). No harness
-exists today — every configuration value below is a candidate.
+The master spec lists fuzzing and invariant testing as mandatory CI workflows (§47). The Foundry
+side now exists ([FuzzTests.t.sol](../../contracts/test/FuzzTests.t.sol), 14 properties) with its
+campaign values ratified in [foundry.toml](../../contracts/foundry.toml); the Rust side does not.
 
 ## 4. Design
 
@@ -49,10 +50,12 @@ exists today — every configuration value below is a candidate.
 - **Seed corpora:** committed fixtures built from unit-test vectors, published KAT/ACVP vectors
   where available ([pqc-interoperability.md](pqc-interoperability.md)), and every past failure —
   each bug fix lands with the crashing input in the corpus (regression discipline).
-- **Foundry configuration (candidates):** PR gate — fixed `--fuzz-seed` for reproducibility,
-  candidate 5,000 runs per property and candidate 200 runs / depth 50 for invariants; scheduled
-  nightly — unseeded, candidate 50,000 runs and depth 500. Values are ratified after first
-  baseline timings, then pinned per release.
+- **Foundry configuration (ratified in [foundry.toml](../../contracts/foundry.toml)):** PR gate —
+  default profile, 5,000 runs per property and 200 runs / depth 50 for invariants,
+  `fail_on_revert = false`; scheduled nightly — `nightly` profile, unseeded, 50,000 runs per
+  property and 50,000 runs / depth 500 for invariants. The seed is deliberately not pinned in
+  `foundry.toml`: a fixed `--fuzz-seed` is a PR-gate command-line option, and the nightly run
+  passes none. Values are re-baselined per release.
 - **Rust fuzzing (candidates):** corpus directories committed, minimized regularly; a crash is
   triaged the same day on scheduled runs; coverage-guided iteration on the pinned toolchain.
 
@@ -69,8 +72,11 @@ exists today — every configuration value below is a candidate.
 
 ## 5. Dependencies
 
-Foundry and Rust toolchains pinned in CI; property implementations (none exist); the invariant
-handler scaffolding of [invariant-testing.md](invariant-testing.md) §4.
+Foundry and Rust toolchains pinned in CI; the property tests in
+[FuzzTests.t.sol](../../contracts/test/FuzzTests.t.sol) (Rust targets: none yet); the invariant
+handler pair ([StarsFixture.sol](../../contracts/test/StarsFixture.sol),
+[StarsSystemHandler.sol](../../contracts/test/StarsSystemHandler.sol)) of
+[invariant-testing.md](invariant-testing.md) §4.
 
 ## 6. Security assumptions
 
@@ -80,7 +86,8 @@ junk); fuzzing complements but never replaces audit ([../contracts/security.md](
 ## 7. Limitations
 
 Fuzzing proves the absence of counterexamples within the explored space only; it cannot establish
-absence of bugs. No results exist yet; all configuration numbers are candidates. Upstream-gated
+absence of bugs. The Foundry campaign has run green at the default depth only (nightly deep runs
+have no recorded results yet); the Rust configuration numbers remain candidates. Upstream-gated
 rows (ML-DSA verification) cannot fuzz against real semantics until the official precompile ships
 ([../quill/mldsa-precompile.md](../quill/mldsa-precompile.md)) — mocked precompile results never
 count as fuzz coverage of the real primitive.
@@ -91,7 +98,17 @@ Self-referential: §4.1–§4.2 define the mandatory targets; CI wiring per §4.
 
 ## 9. Implementation status
 
-**PROPOSED** — targets and policy defined; zero harnesses, corpora, or campaigns exist.
+**PARTIALLY IMPLEMENTED** — fourteen stateless property tests are implemented in
+[FuzzTests.t.sol](../../contracts/test/FuzzTests.t.sol) and green at 5,000 runs each. Every §4.1
+row has at least one property: split arithmetic (85/7/3/3/2 with 20/25/55 role sub-split), voucher
+chain rules (nonce monotonicity, expiry), escrow cap atomicity and conservation, registry role
+floors / identity uniqueness / bounded reads, settlement idempotency (content-addressed `batchId`),
+plus staking tier constants, price publication bounds, and emergency pause scope.
+
+Campaign values are ratified in [foundry.toml](../../contracts/foundry.toml) (§4.3); the nightly
+unseeded deep campaign runs via [ci-fuzz-nightly.yml](../../.github/workflows/ci-fuzz-nightly.yml).
+Not implemented: Rust `cargo-fuzz` targets and committed seed corpora (the Foundry properties bound
+their inputs through the fixture's `boundAmount` helper instead). Nothing here is audited.
 
 ## 10. Related documents
 
