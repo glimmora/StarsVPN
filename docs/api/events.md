@@ -154,7 +154,7 @@ proof-system identifier, verifier address, and activation block.
 |---|---|
 | Wallets | `EscrowLocked`, `EscrowRefunded` (own address in topics), `RewardsClaimed` (payout address) |
 | VPN clients / SDKs | escrow lifecycle for own escrow ids; `SessionSettled`/`BatchFinalized` to audit claims against own vouchers; `ProviderSuspended`, `PauseSet` to re-route |
-| Providers | own `PricesPublished`/`CapacityUpdated`/`StakeLocked`; `BatchSubmitted`→`BatchFinalized` pipeline; `ParameterExecuted` for split/parameter versions |
+| Providers | own `PricesPublished`/`CapacityUpdated`/`StakeLocked`; `BatchSubmitted`→`BatchFinalized` pipeline; `ParameterExecuted` for parameter changes; batch events carry the recorded `splitVersion` |
 | Explorers / indexers | the full catalog; demonstrate complete balance reconstruction per [../contracts/security.md](../contracts/security.md) §4.6 |
 
 Because contracts are immutable-first, a `topic0` signature is stable for its deployment's
@@ -169,8 +169,8 @@ The ABIs that fix these signatures ([contracts.md](contracts.md) §4.4); log sub
 ## 6. Security assumptions
 
 Events emit after state updates (checks-effects-interactions); amounts and hashes only — any event
-carrying route, destination, or usage data is a design violation; parameter versions recorded in
-batch events make settled history immutable.
+carrying route, destination, or usage data is a design violation; the recorded `splitVersion` on
+batch events makes settled history immutable.
 
 ## 7. Limitations
 
@@ -181,7 +181,7 @@ reconcile, not a silent fork. Two catalog gaps (Disputes, adapter provenance) re
 ## 8. Test requirements
 
 Per-contract suites assert every state transition emits its event;
-event-only balance reconstruction; parameter-version recording on batches; fuzz the conservation
+event-only balance reconstruction; `splitVersion` recording on batches; fuzz the conservation
 invariants with events as the observation channel
 ([../contracts/security.md](../contracts/security.md) §4.3, §4.6).
 
