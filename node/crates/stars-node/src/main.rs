@@ -978,9 +978,12 @@ metrics_bind = "127.0.0.1:9710"
         // Real ML-DSA-65 signer: the ack is hedged-signed under the pinned
         // setup-ack context with a seeded RNG.
         let (ack, node_chain) = responder
-            .respond(&received_setup, [0x5bu8; 32], &mut TestRng::new(52), |message| {
-                signing_key.sign(SIG_CONTEXT_SETUP_ACK, message, &mut TestRng::new(53))
-            })
+            .respond(
+                &received_setup,
+                [0x5bu8; 32],
+                &mut TestRng::new(52),
+                |message| signing_key.sign(SIG_CONTEXT_SETUP_ACK, message, &mut TestRng::new(53)),
+            )
             .expect("node responds");
         let proto_ack = stars_proto::hop_setup::HopSetupAck {
             version: ack.version,
