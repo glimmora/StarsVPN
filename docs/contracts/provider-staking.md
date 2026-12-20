@@ -136,8 +136,9 @@ separation from validator-stake paths (no cross-call exists)
 
 ## 9. Implementation status
 
-**PROPOSED** — `ProviderStaking` exists only as an interface-level skeleton in `contracts/`; this
-design is unimplemented, unaudited, undeployed, and every amount in it is a candidate parameter
+**IMPLEMENTED (unaudited)** — `ProviderStaking` is implemented at skeleton depth in `contracts/`
+with 8 green unit tests plus invariant and fuzz coverage; it is unaudited and undeployed, and
+every amount in it remains a candidate parameter
 ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents

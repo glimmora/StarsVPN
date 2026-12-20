@@ -141,8 +141,9 @@ all value paths; pause policy (timed-out refunds still executable); idempotent s
 
 ## 9. Implementation status
 
-**PROPOSED** — the escrow contract exists only as an interface-level skeleton in `contracts/`;
-this design is unimplemented, unaudited, and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — `EscrowVault` is implemented at skeleton depth in `contracts/`,
+exercised by the settlement unit suite plus the invariant and fuzz campaigns; it is unaudited and
+undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents
 

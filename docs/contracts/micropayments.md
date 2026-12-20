@@ -132,9 +132,9 @@ data written on-chain only in the dispute path)
 
 ## 9. Implementation status
 
-**PROPOSED** — voucher verification exists only as interface-level skeletons in `contracts/`; no
-client signs vouchers today; this design is unimplemented, unaudited, and undeployed
-([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — the `Vouchers` state contract is implemented at skeleton depth in
+`contracts/` with its own 14-test unit suite; no client signs vouchers today; the code is
+unaudited and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents
 

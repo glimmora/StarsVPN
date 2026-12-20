@@ -139,8 +139,9 @@ design review (no such field exists).
 
 ## 9. Implementation status
 
-**PROPOSED** — `ProviderRegistry` exists only as an interface-level skeleton in `contracts/`; this
-design is unimplemented, unaudited, and undeployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+**IMPLEMENTED (unaudited)** — `ProviderRegistry` is implemented at skeleton depth in `contracts/`
+with 12 green unit tests plus invariant and fuzz coverage; it is unaudited and undeployed
+([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents
 
