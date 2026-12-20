@@ -46,7 +46,10 @@ flowchart TB
 - **Lifespan:** long-lived (months to years); the node's stable identity.
 - **Storage:** hardware-backed (HSM/TEE) where the platform supports it; never in application
   databases, never exposed to public RPC, never in the repository (SPEC-CANON §10); generated from
-  secure entropy at a documented generation ceremony for high-stakes nodes.
+  secure entropy at a documented generation ceremony for high-stakes nodes. Implemented today
+  (unaudited) as software files: the node identity stores the ML-KEM-768 seed (64 B) and the
+  ML-DSA-65 seed (32 B) in separate owner-only (`0o600`) seed files, created new and never
+  replaced; hardware backing remains an assumption.
 - **Usage:** control-plane messages, setup acknowledgments, usage receipts, configuration and
   release manifests ([authentication.md](authentication.md)).
 - **Rotation:** via re-registration under the new key with an overlap window; the registry records
@@ -135,9 +138,12 @@ receipt key-purpose separation if §4.4's candidate is adopted
 
 ## 9. Implementation status
 
-**PROPOSED** — hierarchy canonical for v0.1.0; no implementation, ceremony tooling, or hardware
-integration exists. Revocation staleness window and receipt-subkey question are candidate
-parameters/open questions.
+**PARTIALLY IMPLEMENTED (unaudited)** — identity-key generation and storage are implemented: the
+node identity holds the ML-KEM-768 seed (64 B) and the ML-DSA-65 seed (32 B) in separate
+owner-only (`0o600`) files (`identity-mlkem768.seed` / `identity-mldsa65.seed`) that are created
+new and never replaced. Ceremony tooling and hardware integration remain unbuilt, and hardware
+backing remains an assumption; revocation staleness window and receipt-subkey question are
+candidate parameters/open questions.
 
 ## 10. Related documents
 

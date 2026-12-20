@@ -116,8 +116,13 @@ diversity tests ([../testing/pqc-interoperability.md](../testing/pqc-interoperab
 
 ## 9. Implementation status
 
-**PROPOSED** (vocabulary per [SPEC-CANON.md §0](../../SPEC-CANON.md)) — no node keys have been
-generated; `stars-crypto` exists as an empty scaffold crate.
+**IMPLEMENTED (unaudited)** (vocabulary per [SPEC-CANON.md §0](../../SPEC-CANON.md)) — node
+identity keys are generated, stored, and used by the node: ML-KEM-768 (64-byte seed) and ML-DSA-65
+(32-byte seed) live in separate owner-only (`0o600`) seed files (`identity-mlkem768.seed` /
+`identity-mldsa65.seed`) that are created new and never replaced, and handshake acknowledgments
+are signed with hedged ML-DSA-65 under the pinned `starsvpn/identity/setup-ack` context. The
+directory commitment is `node_identity_commitment` = SHA-256(ML-DSA-65 verification key),
+consistent with `ek_hash` = SHA-256(ML-KEM-768 encapsulation key).
 
 ## 10. Related documents
 
