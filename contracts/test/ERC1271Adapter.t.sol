@@ -13,14 +13,17 @@ import {IERC1271, MAGIC_VALUE} from "../src/interfaces/IERC1271.sol";
  *         signature-verification seam consumed by Settlement. Covers the
  *         routing rules: zero-account rejection, the 65-byte EOA path
  *         (malformed input, wrong signer, wrong digest, digest opacity,
- *         high-s malleability), and the ERC-1271 contract path (magic-value
+ *         high-s twin rejection), and the ERC-1271 contract path (magic-value
  *         exactness, revert containment, input forwarding, static-call
  *         containment, undecodable returndata, hash/sig binding), then the
  *         end-to-end Settlement flow for a smart-account client.
  * @dev The gate adds no cryptography of its own; replay protection and EIP-712
  *      hashing discipline are consumer-enforced
  *      (docs/contracts/quill-integration.md §4.3) — hence the "gate does not
- *      rehash the digest" and "high-s still verifies" cases below.
+ *      rehash the digest" case below. The EOA path carries exactly one
+ *      signature policy of its own: the EIP-2-style canonical low-s
+ *      rejection (defense-in-depth on top of the consumer-enforced replay
+ *      protection), pinned by the "high-s twin rejected" case below.
  * @dev FINDING (see test_verify_contractPath_nonErc1271OrStaticViolatingContracts
  *      _ReturnFalse): an account that answers with EMPTY returndata makes the
  *      gate revert instead of returning false — Solidity's try/catch does not
@@ -155,11 +158,13 @@ contract ERC1271AdapterTest is StarsFixture {
     }
 
     /**
-     * @notice The gate performs no malleability policy: the high-s twin of a
-     *         valid signature (s' = n - s, v flipped) still verifies. Replay
-     *         protection is consumer-enforced through per-account nonces.
+     * @notice The EOA path enforces canonical low-s (EIP-2-style, matching
+     *         OpenZeppelin ECDSA): the low-s original verifies, while its
+     *         high-s twin (s' = n - s, v flipped 27 <-> 28) — which recovers
+     *         the same signer — is rejected. Defense-in-depth: replay
+     *         protection stays consumer-enforced through per-account nonces.
      */
-    function test_verify_eoaPath_highSMalleableSignatureStillVerifies() public view {
+    function test_verify_eoaPath_highSTwinRejected() public view {
         bytes32 digest = settlement.voucherDigest(PROBE_HASH, pExit, 0.25 ether, 1, block.timestamp + 1 days);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(clientKey, digest);
 
@@ -167,7 +172,11 @@ contract ERC1271AdapterTest is StarsFixture {
         uint8 twinV = v == 27 ? 28 : 27;
 
         assertTrue(adapter.verify(client, digest, abi.encodePacked(r, s, v)));
-        assertTrue(adapter.verify(client, digest, abi.encodePacked(r, twinS, twinV)));
+        // Control: the twin is a genuine ECDSA signature of the same key (raw
+        // ecrecover still recovers the client) — only the gate's s > n / 2
+        // ceiling rejects it.
+        assertEq(ecrecover(digest, twinV, r, twinS), client);
+        assertFalse(adapter.verify(client, digest, abi.encodePacked(r, twinS, twinV)));
     }
 
     // ------------------------------------------------------------------

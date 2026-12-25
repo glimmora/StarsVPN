@@ -46,8 +46,12 @@ The verbatim master engineering specification lives at `docs/SPEC.md`.
   Sum = 21,000,000 STV exactly.
 - **Chain ID (candidate):** 42661. Must be finalized in genesis before any public deployment.
 - **Validator management:** official ACP-99 `ValidatorManager` pattern
-  (avalanche-foundation/ACPs #99, icm-contracts). Preferred staking manager candidate:
-  `NativeTokenStakingManager` (native STV staking), subject to the actual upstream interface.
+  (avalanche-foundation/ACPs #99, icm-contracts). Preferred staking-manager candidate for mainnet:
+  `NativeTokenStakingManager` (native STV staking) — **blocked** until a non-minting reward path
+  exists (upstream or a governed patch), because the upstream manager mints rewards on every
+  withdrawal; the v0.1.0 path is the upstream `PoAValidatorManager` plus the transfer-only
+  `ValidatorRewardsDistributor` paying from the genesis rewards pool
+  (ADR-0005 conflict resolution, `docs/adr/0005-native-staking-manager.md`).
   Two-phase registration/removal coordinated with the P-Chain via Warp messaging.
 - **AVAX operational fees:** L1 validators pay continuous P-Chain AVAX fees. Amounts are read from
   live fee parameters at runtime. Never hardcode a monthly fee. Never confuse L1 validators with

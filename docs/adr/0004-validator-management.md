@@ -33,10 +33,12 @@ ACP-99 specifies the validator-set-manager contract pattern for Avalanche L1s: a
 manager contract on the L1 tracks the validator set, and registration/removal completes only
 after P-Chain transactions are attested back to the L1 via Warp. The Validator Manager
 documentation describes the lifecycle: a validator registration starts pending on the L1, is
-finalized on the L1 only after the P-Chain `AddValidatorTx` is confirmed and its Warp message is
-verified; removal mirrors this with an L1-side initiation and P-Chain completion. The ICM
-contracts repository provides the reference implementations (including staking manager
-variants, ADR-0005). The staking and validator management material confirms that L1 validators
+finalized on the L1 only after the P-Chain `RegisterL1ValidatorTx` is confirmed and its Warp
+message is verified (corrected 2026-12-25 per acp-99-integration.md §8: post-ACP-77 the
+transaction is `RegisterL1ValidatorTx`, not `AddValidatorTx`); removal mirrors this with an
+L1-side initiation and P-Chain completion. The ICM contracts repository provides the reference
+implementations (including staking manager variants, ADR-0005). The staking and validator
+management material confirms that L1 validators
 pay continuous P-Chain AVAX operational fees and that fee amounts must be read from live
 parameters. Warp messaging provides the P-Chain→L1 message channel whose signatures are verified
 by the AvalancheGo node, so forged validator-addition messages are infeasible without P-Chain

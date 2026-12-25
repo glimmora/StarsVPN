@@ -70,7 +70,9 @@ interface ISignatureGate {
 Routing rules:
 
 1. **EOA accounts** (`account.code.length == 0`): the gate verifies a 65-byte ECDSA signature
-   against the EIP-191/EIP-712 typed digest via `ecrecover` and compares the recovered address.
+   against the EIP-191/EIP-712 typed digest via `ecrecover`, compares the recovered address, and
+   enforces canonical low-s (`s` above half the secp256k1 group order returns `false` — the EIP-2
+   malleability policy, defense-in-depth; replay protection stays consumer-enforced per §4.3).
 2. **Contract accounts**: the gate calls `account.isValidSignature(hash, signature)` and accepts
    only the exact magic value `0x1626ba7e` — the account may be a Safe, a Quill Verifier, or any
    compatible smart account.
@@ -82,7 +84,9 @@ Implemented routing (`contracts/src/quill/ERC1271Adapter.sol`): a zero `account`
 contract accounts are queried via a `try`/`catch` `staticcall` to `isValidSignature(hash, signature)`
 and accepted only on the exact `0x1626ba7e` magic value (reverting or non-conforming accounts return
 `false`, the hash and signature are forwarded unchanged); EOA accounts accept exactly 65-byte
-ECDSA signatures and compare `ecrecover(hash, v, r, s)` to `account`. The gate never re-hashes its
+ECDSA signatures, reject high-s twins (`s > n / 2`, matching the EIP-2 malleability policy and
+OpenZeppelin ECDSA so a non-canonical twin verifies nowhere), and compare
+`ecrecover(hash, v, r, s)` to `account`. The gate never re-hashes its
 input. PQ-required configuration flags (rule 3) are NOT IMPLEMENTED — the adapter has no tier
 notion until the precompile ships.
 

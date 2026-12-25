@@ -77,11 +77,15 @@ validator set without both the L1's own state machine and the P-Chain agreeing.
 
 ### 4.4 PoS manager: native STV staking (candidate)
 
-- Preferred candidate: **`NativeTokenStakingManager`** (upstream family), so validators stake
-  **native STV**, not an ERC-20 and not wrapped STV ([ADR-0005](../adr/0005-native-staking-manager.md)).
-- Contingent on interface verification at the pinned release. If verification reveals gaps, the
-  fallback is a PoA-manager staging setup while ADR-0005 is re-opened — proceeding on invented
-  interfaces is forbidden.
+- Preferred candidate for mainnet: **`NativeTokenStakingManager`** (upstream family), so
+  validators stake **native STV**, not an ERC-20 and not wrapped STV
+  ([ADR-0005](../adr/0005-native-staking-manager.md)).
+- Status after interface verification at the pinned release: **blocked** — the manager mints
+  rewards on every withdrawal, so [ADR-0005](../adr/0005-native-staking-manager.md) §Conflict
+  resolution (2026-12-25) ships the upstream PoA manager plus the transfer-only
+  `ValidatorRewardsDistributor` for v0.1.0 and unblocks this candidate only when a non-minting
+  reward path exists (upstream or a governed patch). Proceeding on invented interfaces remains
+  forbidden.
 - Delegation: supported **only if** the pinned upstream implementation supports it, with its
   parameters taken from upstream semantics (candidate: disabled until confirmed).
 - Open questions (candidate answers in parentheses): minimum validator stake in STV

@@ -141,6 +141,12 @@ authorization tests; indexer event tests — all on a local network with P-Chain
 `icm-contracts` code used verbatim at a pinned release; the StarsVPN-side integration (deployment
 wiring, policy wrapper, indexer) exists only as skeletons in `contracts/` and none of it is
 implemented, audited, or deployed ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
+`contracts/src/interfaces/IValidatorManager.sol` mirrors the doc-verified upstream surface
+(`validator-manager-v2.1.0`, per
+[../validators/acp-99-integration.md](../validators/acp-99-integration.md) §6) — rewritten
+2026-12-25 from the retired shape-only silhouette — and an interface-conformance scaffold
+(`contracts/test/ValidatorManagerInterface.t.sol`) exercises it; per §4.4/§4.5 that mirror is
+still not the pinned upstream import and must be re-verified verbatim before deployment.
 
 ## 10. Related documents
 

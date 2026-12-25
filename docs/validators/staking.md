@@ -91,8 +91,10 @@ and on a governance decision not yet made.
 
 ## 7. Limitations
 
-- The preferred candidate is unverified against a pinned release; the honest fallback for staging is
-  the upstream PoA manager variant while ADR-0005 re-opens ([ADR-0005](../adr/0005-native-staking-manager.md)).
+- The preferred candidate is blocked, not merely unverified: the pinned release mints rewards on
+  every withdrawal, so [ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution
+  (2026-12-25) ships the upstream PoA manager plus the transfer-only `ValidatorRewardsDistributor`
+  for v0.1.0 and unblocks native staking only when a non-minting reward path exists.
 - Economic security is STV-denominated and correlates with the same asset as fees and collateral —
   a concentration risk simulation must quantify ([../tokenomics/staking-economics.md](../tokenomics/staking-economics.md)).
 

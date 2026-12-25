@@ -64,6 +64,10 @@ ALLOCATION_TOTAL_WEI = MAX_SUPPLY_STV * (10 ** STV_DECIMALS)
 
 # Native Minter precompile address — docs/validators/acp-99-integration.md §8
 # (upstream citations [S9], [S10], [S15] in that document).
+# Checks (b) and (c) — exact 21,000,000 STV supply created at genesis and no
+# minting precompile — enforce the invariant that blocks the upstream
+# NativeTokenStakingManager verbatim (its reward path mints on every withdrawal):
+# see ADR-0005 §Conflict resolution (docs/adr/0005-native-staking-manager.md).
 NATIVE_MINTER_ADDRESS = "0x0200000000000000000000000000000000000001"
 # Warp Messenger precompile address — docs/validators/acp-99-integration.md §3
 # (upstream citations [S4], [S28] in that document).

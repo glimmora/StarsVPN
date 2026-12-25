@@ -67,8 +67,10 @@ Three locks prevent paying twice:
 
 - **Treasury 7%:** claimable by the Treasury contract ([treasury.md](treasury.md)).
 - **Validator rewards 3%:** booked to the validator rewards pool; the onward distribution to
-  validators through the native staking manager's reward interface is a candidate mechanism
-  (ADR-0005; exact interface read from upstream `icm-contracts` at implementation time). The
+  validators is the transfer-only `ValidatorRewardsDistributor` reading validator/staking state
+  and paying from the genesis-allocated rewards pool — the upstream native staking manager's
+  reward interface is blocked (it mints on every withdrawal;
+  [ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution, 2026-12-25). The
   separate governance-defined emission tranche remains an open tokenomics question (SPEC-CANON §7);
   fee rewards and emissions are tracked as distinct ledger lines so no double counting can occur.
 - **Security reserve 3% and ecosystem 2%:** booked to governance-designated pool contracts with
@@ -90,13 +92,14 @@ a governance milestone.
 | `PoolSharesCredited` | `batchId` indexed, pool indexed, category, amountWei | non-provider credit per batch — no parameter version is recorded; category: 0 treasury, 1 validator rewards, 2 security reserve, 3 ecosystem |
 | `RewardsClaimed` | account indexed, amountWei | payout of the caller's entire booked balance; a repeat claim with nothing booked reverts `Rewards__NothingToClaim` (implemented name; the candidate `Claimed` is not used) |
 | `SettlementWired` / `PoolWired` | settlement / category indexed, pool | one-time owner wiring of Settlement and of each pool address (`setSettlement` / `setPoolAddress`; lifecycle events absent from the candidate catalog) |
-| `ValidatorPoolForwarded` | amountWei, destination | **NOT IMPLEMENTED** — candidate onward distribution (upstream native staking manager, ADR-0005); the validator-rewards share is booked as a claimable pool balance instead |
+| `ValidatorPoolForwarded` | amountWei, destination | **NOT IMPLEMENTED** — candidate onward distribution (`ValidatorRewardsDistributor`, transfer-only, ADR-0005 conflict resolution); the validator-rewards share is booked as a claimable pool balance instead |
 
 ## 5. Dependencies
 
 Settlement crediting ([settlement.md](settlement.md)); escrow as the fund source during the
-window; parameter registry ([governance.md](governance.md)); native staking manager interface for
-the candidate validator onward path ([native-staking.md](native-staking.md)).
+window; parameter registry ([governance.md](governance.md)); validator/staking state readable by
+the transfer-only `ValidatorRewardsDistributor` for the validator onward path
+([native-staking.md](native-staking.md)).
 
 ## 6. Security assumptions
 
@@ -106,8 +109,9 @@ retroactively.
 
 ## 7. Limitations
 
-Validator onward-distribution mechanics are a candidate pending the upstream staking-manager
-interface and tokenomics simulation. Two-hop circuits (permitted by policy, SPEC-CANON §6) leave a
+Validator onward-distribution mechanics are a candidate pending the `ValidatorRewardsDistributor`
+design and tokenomics simulation (the upstream staking manager's reward path is blocked — it
+mints — per ADR-0005 conflict resolution). Two-hop circuits (permitted by policy, SPEC-CANON §6) leave a
 middle-role share unattributed; the candidate rule for redistributing or refunding it is an open
 question to be fixed by governance before mainnet. No guaranteed yields are implied by any
 balance.

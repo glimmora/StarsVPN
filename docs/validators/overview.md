@@ -23,9 +23,10 @@ StarsVPN runs exactly one sovereign Avalanche L1 (AvalancheGo + Subnet-EVM, ACP-
 Validator-set management follows the official **ACP-99 `ValidatorManager`** pattern from
 icm-contracts, with **two-phase registration and removal** coordinated with the P-Chain via **Warp
 messaging** ([ADR-0004](../adr/0004-validator-management.md)). The preferred staking-manager
-candidate is the upstream **`NativeTokenStakingManager`**, so validators stake native STV
-([ADR-0005](../adr/0005-native-staking-manager.md)) — contingent on verification against the actual
-pinned upstream interface.
+candidate for mainnet is the upstream **`NativeTokenStakingManager`** — **blocked** on its
+mint-on-withdrawal reward path ([ADR-0005](../adr/0005-native-staking-manager.md) §Conflict
+resolution, 2026-12-25); the v0.1.0 validator set runs the upstream PoA manager, with rewards
+paid by the transfer-based `ValidatorRewardsDistributor`.
 
 ## 4. Design
 
@@ -102,8 +103,9 @@ the open staking and reward parameters ([../tokenomics/staking-economics.md](../
 
 - Nothing is deployed, audited, or benchmarked; every number not fixed by the master spec is a
   candidate parameter.
-- The staking-manager interface is not yet verified against a pinned release (ADR-0005 open
-  questions: minimum stake, delegation support, uptime semantics, reward integration).
+- The staking manager stays blocked on its mint-on-withdrawal reward path (ADR-0005 §Conflict
+  resolution, 2026-12-25: PoA manager + transfer-based distributor for v0.1.0); minimum stake,
+  delegation support, and uptime semantics remain open for the mainnet path.
 - Validator-layer economics (minimum stake, emission tranche) stay open until simulation and
   governance resolve them ([rewards.md](rewards.md)).
 

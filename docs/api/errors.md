@@ -62,7 +62,7 @@ wire). Meanings and Solidity-error mappings are normative here and referenced by
 |---|---|---|---|---|
 | 0 | OK | success / user-initiated teardown (not an error) | wire TEARDOWN reason, all APIs | n/a |
 | 1001 | HANDSHAKE_VERSION_UNSUPPORTED | peer protocol version unknown — fail closed | wire | n/a |
-| 1002 | SUITE_UNSUPPORTED | suite identifier unknown | wire | n/a |
+| 1002 | SUITE_UNSUPPORTED | suite identifier unknown, or no mutually supported suite (disjoint/empty offer) | wire | n/a |
 | 1003 | POLICY_FLOOR_REFUSED | only below-floor suites offered; PQ clients refuse silently | wire | n/a |
 | 1004 | ARTIFACT_VERSION_UNSUPPORTED | manifest/config/release version unknown | wire | n/a |
 | 1005 | DOWNGRADE_REFUSED | transcript-bound downgrade / mixed hop versions | wire | n/a |

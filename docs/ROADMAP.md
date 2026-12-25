@@ -70,8 +70,11 @@ tokenomics (Phase 5). Candidate target window: **2027-H1** (estimate).
   [blockchain/gas-and-fees.md](blockchain/gas-and-fees.md).
 - The L1 runs on a local development network (AvalancheGo + Subnet-EVM) with standard JSON-RPC.
 - The ACP-99 `ValidatorManager` deploys and two-phase registration/removal round-trips with the
-  P-Chain via Warp on the development network; the staking manager is selected against the actual
-  upstream interface (candidate: `NativeTokenStakingManager`).
+  P-Chain via Warp on the development network; the validator-set manager is selected against the
+  actual upstream interface — per the [ADR-0005](adr/0005-native-staking-manager.md) conflict
+  resolution (2026-12-25), v0.1.0 ships the upstream `PoAValidatorManager` with the transfer-based
+  `ValidatorRewardsDistributor`; `NativeTokenStakingManager` stays the mainnet candidate, blocked
+  on a non-minting reward path.
 - Tokenomics parameters finalized through the required simulation work (SPEC-CANON §7) and
   recorded via accepted ADR updates.
 - CI includes genesis and blockchain tests ([testing/blockchain-testing.md](testing/blockchain-testing.md));

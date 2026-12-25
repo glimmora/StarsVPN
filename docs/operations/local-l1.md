@@ -66,12 +66,13 @@ pinned (§4.5).
    Subnet-EVM with the local P-Chain available for lifecycle transactions, using the pinned official
    tooling through scripted configuration — never manual state. Command: recorded when the triplet
    and the deployment tool are pinned.
-3. **Deploy and pre-wire the managers.** Deploy the ACP-99 `ValidatorManager` and the
-   staking-manager candidate (`NativeTokenStakingManager` per
-   [ADR-0005](../adr/0005-native-staking-manager.md); the PoA-manager variant is the sanctioned
-   devnet fallback if interface verification fails) on the L1, with initialization parameters read
-   from the pinned release. The lifecycle state machine must be exercisable before any registration
-   is attempted. Command: recorded when the triplet is pinned.
+3. **Deploy and pre-wire the managers.** Deploy the ACP-99 `ValidatorManager` and the v0.1.0
+   validator-set manager (the upstream PoA-manager variant per
+   [ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution, 2026-12-25;
+   `NativeTokenStakingManager` stays the mainnet candidate, blocked on a non-minting reward
+   path) on the L1, with initialization parameters read from the pinned release. The lifecycle
+   state machine must be exercisable before any registration is attempted. Command: recorded
+   when the triplet is pinned.
 4. **Write the run record.** Record the genesis checksum, the release triplet, the deployment tool,
    every node's endpoint and node ID, the L1 (subnet) ID, the chain ID read back from the network,
    the bootstrap validator set, and the ValidatorManager and staking-manager addresses with their

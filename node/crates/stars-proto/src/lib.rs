@@ -75,7 +75,8 @@ pub const MAX_KEM_PAYLOADS: usize = 8;
 pub enum Error {
     /// 1001 — peer protocol version unknown; fail closed.
     HandshakeVersionUnsupported,
-    /// 1002 — suite identifier unknown.
+    /// 1002 — suite identifier unknown, or no mutually supported suite
+    /// (empty negotiation intersection).
     SuiteUnsupported,
     /// 1003 — peer offered only below-floor suites; PQ-required clients
     /// refuse silently (SPEC-CANON.md §5 downgrade policy).
@@ -394,11 +395,12 @@ where
 /// supported, unknown fails closed).
 ///
 /// An empty intersection — including an empty offer or support list —
-/// fails with [`Error::HandshakeVersionUnsupported`], per the assignment
-/// this skeleton implements. Finer error mapping (disjoint-but-known suites
-/// → `SUITE_UNSUPPORTED`, below-floor offers → `POLICY_FLOOR_REFUSED` for
-/// the policy engine of docs/cryptography/cryptographic-agility.md §4.2)
-/// is an M3 refinement; the selected value, not merely the offer, is
+/// fails with [`Error::SuiteUnsupported`] (1002 `SUITE_UNSUPPORTED` per the
+/// shared registry, docs/api/errors.md §4.2; the client-protocol contract
+/// maps "no mutual suite" to the same code, docs/clients/client-protocol.md
+/// §4.7). Finer error mapping (below-floor offers → `POLICY_FLOOR_REFUSED`
+/// 1003 for the policy engine of docs/cryptography/cryptographic-agility.md
+/// §4.2) remains future work; the selected value, not merely the offer, is
 /// transcript-bound in the M3 handshake so the choice cannot be tampered.
 ///
 /// Suite identifiers are opaque here; the candidate registry values live in
@@ -409,7 +411,7 @@ pub fn negotiate_suite(offered: &[u16], supported: &[u16]) -> Result<u16, Error>
         .copied()
         .filter(|suite| supported.contains(suite))
         .max()
-        .ok_or(Error::HandshakeVersionUnsupported)
+        .ok_or(Error::SuiteUnsupported)
 }
 
 /// Protocol-version negotiation with the same fail-closed semantics as
@@ -442,15 +444,15 @@ mod tests {
     fn suite_negotiation_fails_closed_on_empty_intersection() {
         assert_eq!(
             super::negotiate_suite(&[5], &[6]),
-            Err(Error::HandshakeVersionUnsupported)
+            Err(Error::SuiteUnsupported)
         );
         assert_eq!(
             super::negotiate_suite(&[], &[1]),
-            Err(Error::HandshakeVersionUnsupported)
+            Err(Error::SuiteUnsupported)
         );
         assert_eq!(
             super::negotiate_suite(&[1], &[]),
-            Err(Error::HandshakeVersionUnsupported)
+            Err(Error::SuiteUnsupported)
         );
     }
 

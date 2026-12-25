@@ -313,7 +313,7 @@ mod tests {
         let only_aes = [stars_crypto::aead::AEAD_AES_256_GCM];
         assert_eq!(
             stars_proto::negotiate_suite(&offered, &only_aes),
-            Err(stars_proto::Error::HandshakeVersionUnsupported)
+            Err(stars_proto::Error::SuiteUnsupported)
         );
     }
 

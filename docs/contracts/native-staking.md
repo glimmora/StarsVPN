@@ -9,7 +9,11 @@
 Specify how StarsVPN L1 validators stake **native STV** through the upstream staking manager
 (candidate: `NativeTokenStakingManager` from the pinned `icm-contracts` release), how the stake
 moves through its lifecycle, how it stays separate from provider collateral and AVAX fees, where
-rewards attach, and what happens honestly if upstream verification fails.
+rewards attach, and what happens honestly if upstream verification fails. Per
+[ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution (2026-12-25), this design
+is the **mainnet candidate path, blocked** until a non-minting reward path exists; the v0.1.0
+validator set runs the upstream `PoAValidatorManager`, with rewards paid by the transfer-only
+`ValidatorRewardsDistributor`.
 
 ## 2. Scope
 
@@ -21,11 +25,13 @@ Validator staking only. Validator-set mechanics are
 
 ## 3. Background & research
 
-ADR-0005 selects `NativeTokenStakingManager` as the **preferred candidate**, contingent on
-verification against the actual pinned release: StarsVPN's requirement matrix (native coin, one
-sovereign L1, ACP-99 lifecycle) matches that upstream variant. The constraint is absolute — reward
-and locking math inside the manager is exactly upstream math; StarsVPN never grafts home-rolled
-accrual onto manager state, and never invents unsupported interfaces.
+ADR-0005 selects `NativeTokenStakingManager` as the **preferred candidate for mainnet** — now
+**blocked** by its mint-on-withdrawal reward path ([ADR-0005](../adr/0005-native-staking-manager.md)
+§Conflict resolution, 2026-12-25): StarsVPN's requirement matrix (native coin, one sovereign L1,
+ACP-99 lifecycle) matches that upstream variant, but its verbatim withdrawal path reverts on a
+no-minter genesis. The constraint is absolute — reward and locking math inside the manager is
+exactly upstream math; StarsVPN never grafts home-rolled accrual onto manager state, and never
+invents unsupported interfaces.
 
 ## 4. Design
 
@@ -64,11 +70,15 @@ move provider collateral or AVAX fee budgets through the staking manager.
 
 ### 4.3 Reward distribution seam
 
-- Upstream accrual math (if the pinned release includes any) stays untouched and is the only
-  thing that touches manager state.
+- Upstream accrual math (if the pinned release includes any) stays untouched — and that is
+  exactly the blocker: the pinned release's reward path mints on every withdrawal, so no part
+  of it may run on the no-minter genesis
+  ([ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution).
 - StarsVPN-side rewards — the candidate **3% of service fees plus the governance-defined emission
   tranche** (`SPEC-CANON.md` §7) — flow through a **separate, explicitly authorized distributor**
-  that reads upstream stake/uptime state and pays from the rewards pool
+  (the `ValidatorRewardsDistributor`, per [ADR-0005](../adr/0005-native-staking-manager.md)
+  §Conflict resolution) that reads validator/staking state and pays **exclusively from the
+  genesis-allocated rewards pool by transfer — never by minting**
   ([rewards.md](rewards.md), [../validators/rewards.md](../validators/rewards.md) §4.3). This is
   the seam: the distributor reads manager state; nothing writes to it.
 - No double-counting: fee share and emission tranche are distinct, non-overlapping slices; yields
@@ -85,16 +95,21 @@ upstream semantics (delegation fee, caps) — candidate posture: disabled until 
 
 ### 4.5 Honest contingency and decision gate
 
-If verification against the pinned release reveals the manager does not support the intended
-configuration (native-coin locking semantics, minimums, weights, or the reward seam assumptions):
+Verification against the pinned release revealed exactly the gap this section anticipated: the
+manager's reward path mints on every withdrawal, so it cannot run on a no-minter genesis.
+[ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution (2026-12-25) therefore
+records:
 
-1. **Do not proceed** — integrating an unsupported configuration would be an invented interface
-   violation.
-2. **Fallback for staging:** the upstream PoA manager variant for devnet/staging only — never for
-   a chain settling real payments.
-3. **Decision gate:** re-open [ADR-0005](../adr/0005-native-staking-manager.md) with the findings;
-   the gate must close (accepted ADR revision + passing conformance tests) **before genesis**,
-   because switching manager variants after public deployment is a network upgrade.
+1. **Adopted for v0.1.0:** the upstream PoA manager variant (devnet/staging — never for a chain
+   settling real payments) plus the transfer-only `ValidatorRewardsDistributor`; integrating an
+   unsupported configuration would have been an invented-interface violation, so the upstream
+   staking manager is not used.
+2. **Blocked for mainnet:** this native-staking candidate, until a non-minting reward path
+   exists — upstream, or a governed, re-audited, one-function reward-source patch adopted as an
+   explicitly documented deviation at pinned-release verification.
+3. **Gate:** the PoS variant may deploy only after an accepted ADR revision plus passing
+   conformance tests, before the PoS genesis — switching manager variants after public
+   deployment is a network upgrade.
 
 ## 5. Dependencies
 
@@ -111,9 +126,11 @@ authorization-gated and cannot mint (no minting precompile exists at all).
 
 ## 7. Limitations
 
-The candidate is unverified against a pinned release; no STV has ever been locked for validation;
-the emission tranche is an open tokenomics question; STV-denominated stake concentration (same
-asset as fees and collateral) is a risk that simulation must quantify.
+The candidate is **blocked, not merely unverified**: the pinned release's mint-on-withdrawal
+reward path is what [ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution
+(2026-12-25) blocks it on; no STV has ever been locked for validation; the emission tranche is
+an open tokenomics question; STV-denominated stake concentration (same asset as fees and
+collateral) is a risk that simulation must quantify.
 
 ## 8. Test requirements
 
@@ -125,10 +142,14 @@ upstream state, pays idempotently, no double-counting)
 
 ## 9. Implementation status
 
-**PARTIALLY IMPLEMENTED** with an **UPSTREAM DEPENDENCY** element — the design commits only to the
-extent the real `NativeTokenStakingManager` interface at the pinned release supports it; the
-distributor seam half is implemented in `contracts/` (invariant-tested), while staking-manager
-consumption and monitoring remain unbuilt, and nothing is audited or deployed
+**PARTIALLY IMPLEMENTED** with an **UPSTREAM DEPENDENCY** element — v0.1.0 uses no part of this
+staking design: the validator set runs the upstream `PoAValidatorManager`, and validator rewards
+run through the transfer-only `ValidatorRewardsDistributor` (design PROPOSED per
+[ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution, 2026-12-25). The
+`RewardsDistributor` implemented in `contracts/` (invariant-tested) is the fee-share distributor
+of [rewards.md](rewards.md) — a sibling contract that books the validator rewards pool, not the
+validator distributor itself; staking-manager consumption and monitoring remain unbuilt,
+`NativeTokenStakingManager` stays blocked for mainnet, and nothing is audited or deployed
 ([SPEC-CANON.md §0](../../SPEC-CANON.md)).
 
 ## 10. Related documents

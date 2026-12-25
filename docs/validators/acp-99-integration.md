@@ -24,12 +24,16 @@ Headline findings:
   `4d5ab0b6dbc653770cfe9709878c9406eb28b71c`); the `main` branch (commit
   `0b68b03c906d17850712b49aa20f2dc18ed55568`) differs from that tag only in import remappings
   for the files compared [S4, S5, S9, S10, S18].
-- The repository's `contracts/src/interfaces/IValidatorManager.sol` is a shape-only silhouette
-  whose five functions **do not match** any upstream signature; it must be replaced by the
-  pinned upstream interfaces before any integration code is written (§6).
+- The repository's `contracts/src/interfaces/IValidatorManager.sol` was a shape-only silhouette
+  whose five functions **did not match** any upstream signature; it was rewritten on 2026-12-25 to
+  mirror the verified upstream surface — the pin/verbatim verification requirement still applies
+  before any integration code is written (§6, status update below).
 - Upstream `NativeTokenStakingManager` mints rewards through the Contract Native Minter
-  precompile, which conflicts with the repository's "no minting precompile" rule; this is the
-  most consequential open question (§8) [S9, S17].
+  precompile, which conflicts with the repository's "no minting precompile" rule; this was the
+  most consequential open question — **resolved 2026-12-25** by
+  [ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution (PoA manager +
+  transfer-based distributor for v0.1.0; `NativeTokenStakingManager` blocked on a non-minting
+  reward path) — details in §8 [S9, S17].
 
 ## 2. Upstream specification summary
 
@@ -204,6 +208,17 @@ replace it with imports of `IACP99Manager`, `IValidatorManager`, `IStakingManage
 `ValidationPeriod` also collides with the upstream message-packing struct of the same name in
 `ValidatorMessages` [S7].
 
+**Status update (2026-12-25).** `contracts/src/interfaces/IValidatorManager.sol` was rewritten on
+2026-12-25 to mirror the upstream surface recorded in this table: the five mismatched functions
+and the name-colliding `ValidationPeriod` struct are gone, replaced by the `IACP99Manager`
+function set, the concrete manager's views (`getNodeValidationID`, `getChurnPeriodSeconds`,
+`isValidatorSetInitialized`), the seven ACP-99 events, and the `ValidatorStatus`/`Validator`/
+`PChainOwner`/`ConversionData` types, with an interface-conformance scaffold at
+`contracts/test/ValidatorManagerInterface.t.sol`. The verdict above still stands: this mirror
+is NOT verbatim upstream code — pinning and verbatim re-verification against the pinned
+release ([../contracts/validator-manager.md](../contracts/validator-manager.md) §4.4/§4.5)
+remain mandatory before any integration.
+
 ## 7. Test plan for M1 exit
 
 A passing M1 test, mirroring the upstream flow [S25, S26], asserts:
@@ -226,13 +241,14 @@ A passing M1 test, mirroring the upstream flow [S25, S26], asserts:
 
 ## 8. Open questions
 
-1. **Minting conflict.** Upstream `NativeTokenStakingManager._reward` calls
+1. **Minting conflict — resolved 2026-12-25.** Upstream `NativeTokenStakingManager._reward` calls
    `NATIVE_MINTER.mintNativeCoin` (`0x0200000000000000000000000000000000000001`) on every
    reward withdrawal, even for zero amounts, while
-   [genesis-config.md](../blockchain/genesis-config.md) fixes "no minting precompile". Candidate
-   answer: enable the Contract Native Minter with the staking manager as its only admin and a
-   zero-reward `IRewardCalculator`, paying STV rewards from genesis pools through a separate
-   contract; requires an ADR update [S9, S10, S15].
+   [genesis-config.md](../blockchain/genesis-config.md) fixes "no minting precompile"
+   [S9, S10, S15]. Resolved 2026-12-25: see
+   [ADR-0005](../adr/0005-native-staking-manager.md) §Conflict resolution (PoA manager +
+   transfer-based distributor for v0.1.0; `NativeTokenStakingManager` blocked on a non-minting
+   reward path).
 2. **Delegation.** ADR-0005 asks whether delegation exists upstream; it does
    (`initiateDelegatorRegistration`, delegation fees in bips). Candidate answer: keep it
    disabled operationally for v0.1.0 by policy, not by code [S12, S17].
@@ -240,7 +256,9 @@ A passing M1 test, mirroring the upstream flow [S25, S26], asserts:
    STV. Candidate answer: `weightToValueFactor = 10^18` so that 1 STV is weight 1 [S10].
 4. **Naming drift in repo docs.** ADR-0004 cites a P-Chain `AddValidatorTx`; post-ACP-77 the
    transaction is `RegisterL1ValidatorTx` [S2]. Candidate answer: correct the ADR at the next
-   revision.
+   revision. **RESOLVED 2026-12-25:** ADR-0004's Research section now reads
+   `RegisterL1ValidatorTx`, with a dated pointer to this section
+   ([ADR-0004](../adr/0004-validator-management.md)).
 5. **Initial validator set.** Initial validators are PoA-like and reward-ineligible upstream.
    Candidate answer: bootstrap validators register through the PoS path after conversion [S17].
 

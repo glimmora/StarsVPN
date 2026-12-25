@@ -51,7 +51,7 @@ invariants, comments at each contract). All amounts are wei (18 decimals).
 | `StarsConfig` | `src/common/StarsConfig.sol` | Library of CANDIDATE constants (tiers, splits, floors, caps); compile-time inlined, nothing to deploy |
 | `Ownable2Step` / `ReentrancyGuard` / `Pausable` | `src/common/` | Self-contained primitives (two-step ownership, reentrancy guard, owner-gated pause) |
 | `IERC1271` | `src/interfaces/IERC1271.sol` | EIP-1271 mirror + `MAGIC_VALUE` (file-level constant) |
-| `IValidatorManager` | `src/interfaces/IValidatorManager.sol` | ACP-99 **shape only** — must be pinned to the real icm-contracts release before deployment (UPSTREAM DEPENDENCY) |
+| `IValidatorManager` | `src/interfaces/IValidatorManager.sol` | Mirror of the ACP-99 upstream surface (icm-contracts `validator-manager-v2.1.0`, per docs/validators/acp-99-integration.md §6) — still must be pinned and re-verified verbatim before deployment (UPSTREAM DEPENDENCY) |
 | `IZKVerifier` + registry | `src/interfaces/IZKVerifier.sol` | ZK seam (MEMBERSHIP / RANGE / ACCOUNTING_BATCH); v1 ships interface only, no verifiers |
 | `ProviderRegistry` | `src/registry/ProviderRegistry.sol` | Provider identity, role bitmap, endpoint commitments, capacity, per-role prices (rate-limited, sanity-capped), geo/AS tags, reputation pointer, lifecycle (Registered → Active → Suspended → Deregistered), owner suspension |
 | `ProviderStaking` | `src/staking/ProviderStaking.sol` | Tier locks (100/500/2500/10000 STV, payable), tier upgrades, two-step unbond (14d candidate) + withdraw, re-lock after withdraw supported (the next `lock()` clears the completed-unbond marker and starts a fresh stake generation), role-floor views (exit ≥ Professional); **no slash function in v1 by design** (evidence-gated via the future Disputes flow) |
@@ -156,7 +156,7 @@ contracts/
 ├── foundry.toml          # toolchain + dependency policy (forge-std only)
 ├── src/
 │   ├── common/           # StarsConfig, Ownable2Step, ReentrancyGuard, Pausable
-│   ├── interfaces/       # IERC1271, IValidatorManager (shape-only), IZKVerifier
+│   ├── interfaces/       # IERC1271, IValidatorManager (upstream-surface mirror), IZKVerifier
 │   ├── registry/         # ProviderRegistry
 │   ├── staking/          # ProviderStaking
 │   ├── marketplace/      # Marketplace
@@ -176,6 +176,7 @@ contracts/
 │   ├── ProviderStaking.t.sol  # unit suite (8)
 │   ├── RewardsDistributor.t.sol # unit suite (19)
 │   ├── Treasury.t.sol        # unit suite (14)
-│   └── Vouchers.t.sol        # unit suite (14)
+│   ├── Vouchers.t.sol        # unit suite (14)
+│   └── ValidatorManagerInterface.t.sol # IValidatorManager interface-conformance scaffold (4)
 └── script/               # Deploy.s.sol (design artifact; never executed)
 ```

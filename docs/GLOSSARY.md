@@ -165,8 +165,12 @@ multisig plus timelock over parameter changes, with progressive decentralization
 [contracts/governance.md](contracts/governance.md).
 
 **NativeTokenStakingManager** — The upstream staking-manager variant (icm-contracts) that stakes
-the L1's native token — here STV — for validators. StarsVPN's preferred candidate, subject to the
-actual upstream interface. See [blockchain/validator-manager.md](blockchain/validator-manager.md).
+the L1's native token — here STV — for validators. StarsVPN's preferred candidate **for mainnet,
+blocked** until a non-minting reward path exists (the upstream manager mints rewards on every
+withdrawal, conflicting with the no-mint rule); the v0.1.0 path is the upstream
+`PoAValidatorManager` plus the transfer-only `ValidatorRewardsDistributor`
+([ADR-0005](adr/0005-native-staking-manager.md) conflict resolution). See
+[blockchain/validator-manager.md](blockchain/validator-manager.md).
 
 **Onion routing** — Layering a packet under successive keys, one per hop, so each hop peels one
 layer and learns only its neighbors. StarsVPN establishes hop keys at circuit setup and applies

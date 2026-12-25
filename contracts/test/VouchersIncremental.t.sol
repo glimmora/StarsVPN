@@ -25,9 +25,10 @@ import {Settlement} from "../src/payments/Settlement.sol";
  *           client's key, the chain id and the verifying contract;
  *         - SIGNATURES: wrong v / wrong s / flipped sign / wrong digest / mutated
  *           bytes revert Settlement__InvalidVoucherSignature; the adapter's
- *           documented high-s malleability is shown to be economically neutral
- *           because the per-(session, provider) settle-once gate — not the batch
- *           content hash — carries the replay protection;
+ *           EIP-2-style low-s policy rejects the high-s twin at the gate, and
+ *           settlement safety does not rest on that policy alone — the
+ *           per-(session, provider) settle-once gate, not the batch content
+ *           hash, still carries the replay protection;
  *         - EXPIRY: the boundary second is exact (expiry accepted, expiry + 1 dead);
  *         - SEQUENCES: strictly increasing nonces, gaps allowed, out-of-order rejected;
  *         - EVENTS: exactly one VoucherAuthorized and one SessionSettled per
@@ -673,15 +674,18 @@ contract VouchersIncrementalTest is StarsFixture {
     }
 
     /**
-     * @notice DEFENSE-IN-DEPTH DOCUMENTATION (known adapter gap, see
-     *         ERC1271Adapter.t.sol): the high-s twin (r, n - s, v flipped) of a
-     *         valid signature passes the EOA gate. Because the batch id hashes
-     *         the signature bytes, the twin yields a DIFFERENT batch id — the
-     *         batch-level replay key is not canonical — yet the economic replay
-     *         is still rejected: Settlement__SessionAlreadySettled on the
-     *         consumed (session, provider) pair, with no second booking.
+     * @notice LOW-S POLICY (see ERC1271Adapter.t.sol): the high-s twin
+     *         (r, n - s, v flipped) of a valid signature is REJECTED by the
+     *         EOA gate — it cannot settle even once, reverting with
+     *         Settlement__InvalidVoucherSignature before any booking. The
+     *         batch id hashes the signature bytes, so the twin yields a
+     *         DIFFERENT batch id (the batch-level replay key is not
+     *         canonical), yet safety never rests on that difference alone:
+     *         the twin is blocked at the gate before settlement, and the
+     *         per-(session, provider) settle-once gate still rejects any
+     *         replay after it — defense in depth.
      */
-    function test_high_s_malleable_twin_changes_batch_id_but_cannot_double_settle() public {
+    function test_high_s_twin_rejected_by_gate_cannot_double_settle() public {
         _openSession(SESSION, FUND);
         uint256 expiry = block.timestamp + 1 days;
         bytes32 digest = settlement.voucherDigest(SESSION, pExit, 0.3 ether, 1, expiry);
@@ -691,22 +695,32 @@ contract VouchersIncrementalTest is StarsFixture {
         bytes memory original = abi.encodePacked(r, s, v);
         bytes memory twin = abi.encodePacked(r, twinS, twinV);
 
-        // The twin is a valid credential for the same digest at the gate.
+        // The low-s original is a valid credential; the twin is not — the
+        // gate's low-s ceiling rejects it outright.
         assertTrue(adapter.verify(client, digest, original), "original verifies");
-        assertTrue(adapter.verify(client, digest, twin), "high-s twin verifies (no malleability policy)");
+        assertFalse(adapter.verify(client, digest, twin), "high-s twin rejected (EIP-2-style low-s policy)");
 
-        bytes32 batchId =
-            _submit(pExit, SESSION, _claimWithSignature(SESSION, 0.3 ether, 1, expiry, original), bytes32(0));
-
-        // The twin's batch content hash differs from the executed batch id.
+        // First layer: the twin cannot even settle once — the gate rejects it
+        // before the settle-once bookkeeping, so nothing is recorded.
         bytes32[] memory ids = new bytes32[](1);
         ids[0] = SESSION;
         Settlement.VoucherClaim[] memory twinClaims = new Settlement.VoucherClaim[](1);
         twinClaims[0] = _claimWithSignature(SESSION, 0.3 ether, 1, expiry, twin);
+        vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__InvalidVoucherSignature.selector, SESSION, pExit));
+        vm.prank(pExit);
+        settlement.submitBatch(pExit, ids, twinClaims, bytes32(0));
+        _assertNothingBooked(SESSION, pExit);
+
+        // The original settles exactly once; the batch id hashes the
+        // signature bytes, so the twin's content hash differs from the
+        // executed batch id (the batch-level replay key is not canonical).
+        bytes32 batchId =
+            _submit(pExit, SESSION, _claimWithSignature(SESSION, 0.3 ether, 1, expiry, original), bytes32(0));
         bytes32 twinBatchId = keccak256(abi.encode(pExit, ids, twinClaims, bytes32(0)));
         assertNotEq(twinBatchId, batchId, "signature bytes are hashed into the batch id");
 
-        // Economic replay: rejected by the settle-once gate, not by the batch id.
+        // Second layer: with the pair consumed, the same twin batch is now
+        // rejected by the settle-once gate — one booking, paid once.
         vm.expectRevert(abi.encodeWithSelector(Settlement.Settlement__SessionAlreadySettled.selector, SESSION, pExit));
         vm.prank(pExit);
         settlement.submitBatch(pExit, ids, twinClaims, bytes32(0));

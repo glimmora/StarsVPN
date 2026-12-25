@@ -140,9 +140,12 @@ before genesis.
 
 ## Implementation status
 
-PROPOSED — with an UPSTREAM DEPENDENCY element: the preferred candidate is accepted, but its
-final confirmation depends on verifying the actual icm-contracts interface at the pinned
-release. No staking manager is deployed.
+PROPOSED — with an UPSTREAM DEPENDENCY element. **v0.1.0 path:** upstream `PoAValidatorManager`
+as the validator-set manager plus the transfer-only, genesis-pool-funded
+`ValidatorRewardsDistributor` (Conflict resolution, 2026-12-25); the distributor design is
+PROPOSED and no manager is deployed. **Mainnet path:** `NativeTokenStakingManager` remains the
+preferred candidate, **conditional on a non-minting reward path** (upstream or a governed,
+re-audited patch), to be decided at pinned-release verification.
 
 ## Conflict recorded 2026-12-20
 
@@ -163,8 +166,55 @@ The two candidate resolutions, neither adopted yet:
    upstream's mint-on-withdraw as a rejected deviation to be documented in the pinned-release
    verification.
 
-Resolution requires reading the reward-calculation and withdrawal path of the exact pinned
-icm-contracts release (see `ExampleRewardCalculator` and `NativeTokenStakingManager` in
-`ava-labs/icm-contracts`, `validator-manager-v2.1.0`) and a decision on whether the genesis
-rewards pool is sized to pay validator rewards for the intended horizon. Until then the
-preferred-candidate status in this ADR is **conditional**, not confirmed.
+*Status of this record: resolved 2026-12-25 — see [Conflict resolution (2026-12-25)](#conflict-resolution-2026-12-25)
+below. The two candidates above were left unadopted until then; the reading that paragraph
+called for has been performed and its outcome is recorded below.*
+
+## Conflict resolution (2026-12-25)
+
+The reward-calculation and withdrawal path of the pinned release (`validator-manager-v2.1.0`) has
+now been read: `_reward` calls `NATIVE_MINTER.mintNativeCoin` on **every** reward withdrawal —
+including zero amounts — so minting sits on the withdrawal code path itself, not behind a
+configurable reward source
+([../validators/acp-99-integration.md](../validators/acp-99-integration.md) §8.1). The conflict
+recorded above is resolved as follows.
+
+**Decision:** the no-minting rule and the fixed 21,000,000 STV supply
+([SPEC-CANON.md](../../SPEC-CANON.md) §2; [../ROADMAP.md](../ROADMAP.md) M1 exit criterion "no
+minting precompile enabled") **win over verbatim upstream usage** — they are hard invariants and
+exit criteria, not preferences. Upstream `NativeTokenStakingManager` verbatim is therefore
+**unusable on a no-minter genesis**: with the Native Minter precompile disabled, its withdrawal
+path reverts — a code-path fact, not a configuration choice. Candidate 2 above is adopted in
+substance; candidate 1 stays rejected (overriding the upstream reward source is audit drift
+unless re-opened as the explicitly governed deviation described below).
+
+**Resolution for v0.1.0:**
+
+- The L1 validator-set manager is the upstream **`PoAValidatorManager`** — the devnet/staging
+  variant this ADR already retained (no invented interfaces, no fork).
+- Validator rewards — the 3% service-fee share plus the governance-defined tranche
+  ([SPEC-CANON.md](../../SPEC-CANON.md) §7) — are paid by a StarsVPN-owned
+  **`ValidatorRewardsDistributor`** contract that reads validator/staking state and pays
+  **exclusively from the genesis-allocated rewards pool by transfer — never by minting**.
+- Delegation stays disabled by policy for v0.1.0 (open question above, unchanged).
+
+**Mainnet path (blocked):** native-STV PoS staking through `NativeTokenStakingManager` stays
+**blocked** until either (a) upstream ships a transfer-based (non-minting) reward path, or
+(b) StarsVPN adopts a governed, re-audited, one-function reward-source patch as an explicitly
+documented deviation. The choice is made at pinned-release verification; (b) is a candidate
+fallback only — **not adopted for v0.1.0**. Whether the genesis rewards pool is sized to pay
+validator rewards for the intended horizon remains the open tokenomics question of
+[SPEC-CANON.md](../../SPEC-CANON.md) §7 (no guaranteed yields).
+
+**Consequences:**
+
+- Economic security of the v0.1.0 validator set is **PoA + reputation, with no staking and no
+  slashing** — stated honestly; no staked-security claim is made for v0.1.0.
+- The `ValidatorRewardsDistributor` is StarsVPN-owned code and must be reviewed, tested, and
+  audited like any other StarsVPN contract; it is transfer-only and cannot mint (no minting
+  precompile exists at all).
+- The rejected-alternatives list above stays intact: no fork of the upstream manager is adopted.
+- Enforcement of the winning invariant is
+  [scripts/devnet/check_genesis.py](../../scripts/devnet/check_genesis.py) — check (b) exact
+  21,000,000 STV allocation sum and check (c) no minting precompile — which is what blocks any
+  verbatim `NativeTokenStakingManager` deployment.

@@ -47,8 +47,10 @@ the validator state machine is [validator-testing.md](validator-testing.md); the
   (an invariant campaign counts as one) — run by
   [ci-contracts.yml](../../.github/workflows/ci-contracts.yml) and
   [ci-fuzz-nightly.yml](../../.github/workflows/ci-fuzz-nightly.yml).
-- `contracts/src/interfaces/IValidatorManager.sol` is an ACP-99-shaped interface only (UPSTREAM
-  DEPENDENCY); nothing consumes it and no manager is deployed.
+- `contracts/src/interfaces/IValidatorManager.sol` mirrors the doc-verified ACP-99 upstream surface
+  ([../validators/acp-99-integration.md](../validators/acp-99-integration.md) §6; UPSTREAM
+  DEPENDENCY — pin verification still pending); only an interface-conformance scaffold
+  (`contracts/test/ValidatorManagerInterface.t.sol`) exercises it and no manager is deployed.
 
 ## 4. Design — the six test layers
 
@@ -175,7 +177,7 @@ default profile uses `runs = 200` and `depth = 50`; the nightly profile `runs = 
 |---|---|---|
 | Validated genesis: allocation sum, no mint precompile, chain ID, gas | §4.2 static checks in CI, plus the chain-level supply invariant on a forked devnet | Not started: no artifact, checker, or CI test |
 | Local AvalancheGo + Subnet-EVM network with standard JSON-RPC | §4.1 devnet boot, §4.3 RPC conformance | Not started |
-| ACP-99 two-phase Warp round-trip | §4.3 lifecycle drill, [validator-testing.md](validator-testing.md) | Not started: interface is shape-only, no upstream release pinned |
+| ACP-99 two-phase Warp round-trip | §4.3 lifecycle drill, [validator-testing.md](validator-testing.md) | Not started: interface mirrors the verified upstream surface ([../validators/acp-99-integration.md](../validators/acp-99-integration.md) §6) but no upstream release is pinned yet |
 | Tokenomics finalized by simulation, recorded by ADRs | Not a test (simulation under SPEC-CANON §7) | Not started |
 | CI genesis and blockchain tests; honest dev-network labels | §4.2 checker in CI plus a devnet job | Not started: neither test is wired |
 
